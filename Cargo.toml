@@ -18,7 +18,7 @@ members = ["crates/shellrs-sync", "crates/shellrs-ssh", "crates/shellrs-hosts"]
 resolver = "3"
 
 [dependencies]
-gpui-kit = "0.9.1"
+gpui-kit = "0.13.0"
 alacritty_terminal = "0.26"
 anyhow = "1"
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
@@ -38,7 +38,7 @@ rand = "0.10"
 # 关键字高亮: the rules match the terminal's text, not Alacritty's grid
 # search, whose DFA cannot build `\b` and loses `^` after the first line.
 regex = "1"
-russh = "0.65"
+russh = "0.66"
 # 多语言: the same crate gpui-kit translates its own text with, so one
 # locale switches both.
 rust-i18n = "4.2"
@@ -47,7 +47,7 @@ sys-locale = "0.3"
 sha2 = "0.11"
 uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
-rusqlite = { version = "0.42", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 unicode-width = "0.2"
@@ -73,7 +73,7 @@ semver = { version = "1", features = ["serde"] }
 zmodem2 = "=0.7.3"
 # 显示或隐藏 ShellRS, the shortcut that works in any app: the system's
 # hot keys (Carbon on macOS, RegisterHotKey on Windows, X11 on Linux).
-global-hotkey = "0.10"
+global-hotkey = "0.11"
 
 [target.'cfg(unix)'.dependencies]
 # `access(2)`: whether the folder ShellRS runs from can take its update.
@@ -106,12 +106,12 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSURL",
 ] }
 
-# 电脑锁屏时锁定: logind's `LockedHint`. The keychain already builds it.
+# 电脑锁屏时锁定: logind's `LockedHint`. GPUI already builds it.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
@@ -137,8 +137,8 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 winresource = "0.1"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["process", "test-util"] }
-gpui-kit = { version = "0.9.1", features = ["test-support"] }
+tokio = { version = "1", features = ["process", "rt-multi-thread", "test-util"] }
+gpui-kit = { version = "0.13.0", features = ["test-support"] }
 tempfile = "3"
 minisign = "0.10"
 # The portable installer's tests build and unpack zips on every platform.
@@ -164,7 +164,7 @@ gpui-component = { opt-level = 3 }
 gpui-kit = { opt-level = 3 }
 gpui-kit-assets = { opt-level = 3 }
 cosmic-text = { opt-level = 3 }
-rustybuzz = { opt-level = 3 }
+harfrust = { opt-level = 3 }
 swash = { opt-level = 3 }
 taffy = { opt-level = 3 }
 ttf-parser = { opt-level = 3 }

@@ -12,8 +12,8 @@ type ChangeHandler = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
 /// between ways of doing the same thing (密码 / 使用凭据 / 无密码).
 ///
 /// Behavior comes from gpui-base's radio group: activation by pointer, Enter
-/// or Space, a tab stop per segment, and the radio group's semantics for
-/// assistive technology. This owns only the look. Each segment's element id
+/// or Space, one tab stop with the arrow keys between segments, and the radio
+/// group's semantics for assistive technology. This owns only the look. Each segment's element id
 /// is its position, as with gpui-component's `RadioGroup`, so tests reach
 /// one with `within(group).click(1usize)`.
 #[derive(IntoElement)]

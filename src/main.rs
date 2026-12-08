@@ -132,6 +132,7 @@ fn main() {
                     });
                     cx.new(|cx| Root::new(shell, window, cx))
                 })
+                .await
                 .expect("failed to open window");
             cx.update(|cx| cx.set_global(shellrs::app::MainWindow(window.into())));
         })

@@ -223,7 +223,7 @@ async fn a_forward_is_created_edited_and_deleted_through_its_dialog(cx: &mut Tes
     });
     in_frame(cx, handle, |window, cx| {
         assert!(window.try_find("forward-target-host").is_some());
-        window.within("forward-kind").click(2usize, cx);
+        window.within("forward-kind").click("dynamic", cx);
     });
     in_frame(cx, handle, |window, cx| {
         assert!(window.try_find("forward-target-host").is_none());
@@ -286,7 +286,7 @@ async fn a_remote_forward_swaps_the_machines_in_the_picture_and_the_labels(
             window.find("forward-diagram").label(),
             Some("本机 → SSH 服务器 → 目标服务")
         );
-        window.within("forward-kind").click(1usize, cx);
+        window.within("forward-kind").click("remote", cx);
     });
     in_frame(cx, handle, |window, cx| {
         // The server is where the tunnel is entered now.
@@ -882,7 +882,7 @@ async fn the_three_kinds_of_forward_share_one_row(cx: &mut TestAppContext) {
     });
     in_frame(cx, handle, |window, _| {
         let kinds = window.within("forward-kind");
-        let cards = [0usize, 1, 2].map(|ix| kinds.find(ix).bounds());
+        let cards = ["local", "remote", "dynamic"].map(|kind| kinds.find(kind).bounds());
         for (ix, card) in cards.iter().enumerate() {
             assert_eq!(card.top(), cards[0].top(), "card {ix} is on another row");
             // A third of the row each, to the pixel it rounds to.
@@ -964,13 +964,13 @@ async fn the_forward_diagram_keeps_showing_its_flow(cx: &mut TestAppContext) {
 
     // Another kind is another direction: the flow starts over at its entrance.
     in_frame(cx, handle, |window, cx| {
-        window.within("forward-kind").click(1usize, cx);
+        window.within("forward-kind").click("remote", cx);
     });
     assert_eq!(dot(cx), Some(entrance));
     // The same kind again is nothing new.
     wait(cx, 700);
     in_frame(cx, handle, |window, cx| {
-        window.within("forward-kind").click(1usize, cx);
+        window.within("forward-kind").click("remote", cx);
     });
     assert_eq!(dot(cx), Some(on_tunnel));
 }

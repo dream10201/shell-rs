@@ -195,7 +195,9 @@ mod tests {
                             let keys = keymap
                                 .bindings_for_action(action.as_ref())
                                 .find(|binding| binding.predicate().is_none())
-                                .map(|binding| binding.keystrokes()[0].inner().unparse());
+                                .map(|binding| {
+                                    binding.keystrokes()[0].inner().unparse(crate::app::HOST_OS)
+                                });
                             Some((name.to_string(), keys))
                         }
                         MenuItem::Separator | MenuItem::Submenu(_) | MenuItem::SystemMenu(_) => {
@@ -209,8 +211,8 @@ mod tests {
     }
 
     /// `keys` as the keymap writes them back.
-    fn written(keys: &str) -> Option<String> {
-        Some(Keystroke::parse(keys).unwrap().unparse())
+    fn written(keys: &'static str) -> Option<String> {
+        Some(Keystroke::parse(keys).unwrap().unparse(crate::app::HOST_OS))
     }
 
     #[gpui_kit::test]
