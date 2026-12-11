@@ -139,7 +139,7 @@ pub(crate) mod tests {
 
     /// A key pair for tests, and its public key as `TrustedKeys` takes it.
     pub(crate) fn test_key() -> (KeyPair, String) {
-        let pair = KeyPair::generate_unencrypted_keypair().unwrap();
+        let pair = KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
         let public = pair.pk.to_base64();
         (pair, public)
     }
@@ -320,10 +320,8 @@ pub(crate) mod tests {
         std::fs::create_dir(&dist).unwrap();
         for name in [
             "ShellRS-0.2.0-macos-aarch64.app.zip",
-            "ShellRS-0.2.0-macos-x86_64.app.zip",
             "ShellRS-0.2.0-windows-x86_64-setup.exe",
             "ShellRS-0.2.0-windows-x86_64-portable.zip",
-            "ShellRS-0.2.0-linux-x86_64.AppImage",
         ] {
             std::fs::write(dist.join(name), name).unwrap();
         }
@@ -352,40 +350,24 @@ pub(crate) mod tests {
         };
         assert_eq!(manifest.version, Version::new(0, 2, 0));
         assert_eq!(manifest.notes, "### 新增\n\n- 在线升级\n");
-        for arch in ["aarch64", "x86_64"] {
-            let key = format!("macos-{arch}");
-            let name = format!("ShellRS-0.2.0-{key}.app.zip");
-            let asset = &manifest.assets[&key];
-            // Each architecture has its own package.
-            assert_eq!(
-                asset.urls,
-                [format!(
-                    "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/{name}"
-                )]
-            );
-            assert_eq!(verify_file(&dist.join(&name), asset), Ok(()));
-            assert_eq!(
-                manifest.installers[&key],
-                format!(
-                    "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-{key}.dmg"
-                )
-            );
-        }
-        assert_ne!(
-            manifest.assets["macos-aarch64"].sha256,
-            manifest.assets["macos-x86_64"].sha256
+        let mac = &manifest.assets["macos-aarch64"];
+        assert_eq!(
+            mac.urls,
+            [
+                "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-macos-aarch64.app.zip"
+            ]
         );
         assert_eq!(
-            verify_file(
-                &dist.join("ShellRS-0.2.0-macos-x86_64.app.zip"),
-                &manifest.assets["macos-aarch64"],
-            ),
-            Err(UpdateError::Corrupt)
-        );
-        let package = dist.join("ShellRS-0.2.0-linux-x86_64.AppImage");
-        assert_eq!(
-            verify_file(&package, &manifest.assets["linux-x86_64"]),
+            verify_file(&dist.join("ShellRS-0.2.0-macos-aarch64.app.zip"), mac),
             Ok(())
+        );
+        assert_eq!(
+            manifest.installers["macos-aarch64"],
+            "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-macos-aarch64.dmg"
+        );
+        assert_eq!(
+            verify_file(&dist.join("ShellRS-0.2.0-windows-x86_64-setup.exe"), mac,),
+            Err(UpdateError::Corrupt)
         );
         assert!(
             manifest.installers["windows-x86_64"].ends_with("windows-x86_64-setup.exe"),

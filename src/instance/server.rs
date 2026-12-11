@@ -250,14 +250,6 @@ fn answer(pipe: std::fs::File, shared: &Arc<Shared>) {
         });
 }
 
-#[cfg(not(any(unix, windows)))]
-struct Listener;
-
-#[cfg(not(any(unix, windows)))]
-fn listen(_: PathBuf, _: Arc<Shared>) -> io::Result<Listener> {
-    Err(io::ErrorKind::Unsupported.into())
-}
-
 fn another_app() -> io::Error {
     io::Error::new(
         io::ErrorKind::AddrInUse,

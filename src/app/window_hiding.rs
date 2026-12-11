@@ -6,8 +6,8 @@
 //! and the Dock icon could not bring one back. So, like Mac terminals,
 //! closing hides the app: the Dock icon, ⌘Tab or opening ShellRS again
 //! shows the window as it was, and ⌘Q quits. Windows can opt into hiding in
-//! the notification area; otherwise it and Linux quit when the window
-//! closes, after the quit guard asks about unsaved changes.
+//! the notification area; otherwise it quits when the window closes, after
+//! the quit guard asks about unsaved changes.
 
 use gpui_kit::{AnyWindowHandle, App, Global, Window};
 
@@ -69,7 +69,7 @@ pub fn send_back(window: &mut Window, cx: &mut App) {
 }
 
 /// Put a maximized window back to its size before. Zooming again does on
-/// macOS and Linux; on Windows GPUI's zoom only maximizes, so the system
+/// macOS; on Windows GPUI's zoom only maximizes, so the system
 /// is asked.
 pub fn restore_window(window: &Window) {
     #[cfg(windows)]

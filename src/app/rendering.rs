@@ -1,6 +1,5 @@
 //! Windows drawn by the processor rather than a graphics card: Windows' own
-//! WARP in a virtual machine without 3D acceleration, Mesa's llvmpipe or
-//! lavapipe on Linux. Every frame then costs processor time, for the whole
+//! WARP in a virtual machine without 3D acceleration. Every frame then costs processor time, for the whole
 //! window at once, so ShellRS draws fewer of them: terminal output at most
 //! every [`SOFTWARE_FRAME_INTERVAL`], a cursor that does not blink, and no
 //! animations.
@@ -71,13 +70,13 @@ mod tests {
     }
 
     #[test]
-    fn warp_and_llvmpipe_count_as_the_processor() {
+    fn warp_counts_as_the_processor() {
         let specs = |software: bool, driver: &str| GpuSpecs {
             is_software_emulated: software,
             driver_name: driver.into(),
             ..GpuSpecs::default()
         };
-        assert!(is_software(&specs(true, "llvmpipe")));
+        assert!(is_software(&specs(true, "Microsoft Basic Render Driver")));
         assert!(is_software(&specs(false, "Unknown Vendor (ID: 0x1414)")));
         assert!(!is_software(&specs(false, "NVIDIA Corporation")));
         assert!(!is_software(&specs(false, "Unknown Vendor (ID: 0x15AD)")));

@@ -1,7 +1,7 @@
 //! 显示或隐藏 ShellRS: the one shortcut that works while another app is in
 //! front. The system hears its key, not the window's keymap: Carbon's hot
 //! keys on macOS (no accessibility permission asked), `RegisterHotKey` on
-//! Windows, X11 on Linux (not Wayland). A press waits until the workspace
+//! Windows. A press waits until the workspace
 //! asks for it (`take_press`), as the CLI's requests do.
 
 use global_hotkey::hotkey::HotKey;

@@ -1,11 +1,10 @@
 # A release: push a tag `v<version>` matching Cargo.toml's version.
 #
 #   verify   the tag, the CHANGELOG sections (English and Chinese), the update keys
-#   macos    per-architecture apps; update zip and DMG. Signed, notarized
-#            and stapled when the Apple secrets are set, signed ad hoc
-#            otherwise
-#   windows  per-user Inno Setup installer (unsigned for now) and portable zip
-#   linux    AppImage
+#   macos    Apple Silicon app; update zip and DMG. Signed, notarized and
+#            stapled when the Apple secrets are set, signed ad hoc otherwise
+#   windows  x64 per-user Inno Setup installer (unsigned for now) and
+#            portable zip
 #   publish  (environment `release`) signs the packages, creates the GitHub
 #            release, and only then replaces the channel's manifest on the
 #            `update` branch, which is what clients follow
@@ -94,13 +93,8 @@ jobs:
     needs: verify
     # GitHub's macos-14 runners are gone ("not supported", 2026-11).
     runs-on: macos-15
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [aarch64, x86_64]
     timeout-minutes: 120
     env:
-      ARCH: ${{ matrix.arch }}
       VERSION: ${{ needs.verify.outputs.version }}
       SHELLRS_UPDATE_CHANNEL: ${{ needs.verify.outputs.channel }}
       SHELLRS_COMMIT: ${{ github.sha }}
@@ -109,17 +103,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
-      - run: rustup target add "$ARCH-apple-darwin"
+      - run: rustup target add aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-        with:
-          key: macos-${{ matrix.arch }}
-      - name: Build the architecture-specific app
+      - name: Build the app
         run: |
           export SHELLRS_BUILD_DATE=$(date -u +%Y-%m-%d)
-          cargo build --release --locked --bin shellrs --target "$ARCH-apple-darwin"
+          cargo build --release --locked --bin shellrs --target aarch64-apple-darwin
           mkdir -p dist build
-          lipo "target/$ARCH-apple-darwin/release/shellrs" -verify_arch "${ARCH/aarch64/arm64}"
-          packaging/macos/bundle.sh "target/$ARCH-apple-darwin/release/shellrs" "$VERSION" "$GITHUB_RUN_NUMBER" build
+          lipo target/aarch64-apple-darwin/release/shellrs -verify_arch arm64
+          packaging/macos/bundle.sh target/aarch64-apple-darwin/release/shellrs "$VERSION" "$GITHUB_RUN_NUMBER" build
       - name: Sign ad hoc
         if: env.NOTARIZED != 'true'
         run: |
@@ -159,12 +151,12 @@ jobs:
         run: |
           # The update package: the bundle, zipped the way the updater
           # unzips it (ditto keeps the signature intact).
-          ditto -c -k --keepParent build/ShellRS.app "dist/ShellRS-$VERSION-macos-$ARCH.app.zip"
+          ditto -c -k --keepParent build/ShellRS.app "dist/ShellRS-$VERSION-macos-aarch64.app.zip"
           # The first-install disk image, with the Applications shortcut.
           mkdir -p "$RUNNER_TEMP/dmg"
           cp -R build/ShellRS.app "$RUNNER_TEMP/dmg/"
           ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
-          dmg="dist/ShellRS-$VERSION-macos-$ARCH.dmg"
+          dmg="dist/ShellRS-$VERSION-macos-aarch64.dmg"
           # hdiutil's own estimate of the image size once came out too small
           # for the app ("No space left on device"), so the size is given,
           # with room to spare; the compressed image is about half the app.
@@ -184,14 +176,14 @@ jobs:
           API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
-          dmg="dist/ShellRS-$VERSION-macos-$ARCH.dmg"
+          dmg="dist/ShellRS-$VERSION-macos-aarch64.dmg"
           codesign --force --timestamp --sign "$IDENTITY" "$dmg"
           packaging/macos/notarize.sh "$dmg"
           xcrun stapler staple "$dmg"
           spctl -a -vv -t install "$dmg"
       - uses: actions/upload-artifact@v7
         with:
-          name: macos-${{ matrix.arch }}
+          name: macos
           path: dist/*
 
   windows:
@@ -251,62 +243,8 @@ jobs:
           name: windows
           path: dist/*
 
-  linux:
-    needs: verify
-    # Built in Ubuntu 20.04 so the AppImage runs on its glibc (2.31) and
-    # later: Ubuntu 20.04, Debian 11, and the newer ones (issue #28).
-    # GitHub has no 20.04 runners any more, hence the container.
-    runs-on: ubuntu-latest
-    container: ubuntu:20.04
-    timeout-minutes: 120
-    env:
-      VERSION: ${{ needs.verify.outputs.version }}
-      SHELLRS_UPDATE_CHANNEL: ${{ needs.verify.outputs.channel }}
-      SHELLRS_COMMIT: ${{ github.sha }}
-      DEBIAN_FRONTEND: noninteractive
-    steps:
-      - name: Build dependencies
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git file \
-            build-essential cmake clang pkg-config libfontconfig-dev \
-            libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libx11-xcb-dev libxcb1-dev libvulkan-dev libdbus-1-dev libssl-dev
-      - uses: actions/checkout@v7
-      - name: Rust
-        run: |
-          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - run: rustup toolchain install
-      # Its own cache: build scripts compiled on a newer glibc do not run here.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ubuntu-20.04
-      - name: Build
-        run: |
-          export SHELLRS_BUILD_DATE=$(date -u +%Y-%m-%d)
-          cargo build --release --locked --bin shellrs
-      - name: Needs glibc 2.31 at most
-        run: |
-          needed=$(objdump -T target/release/shellrs | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
-          echo "The binary needs $needed"
-          test "$(printf '%s\n' "$needed" GLIBC_2.31 | sort -V | tail -1)" = GLIBC_2.31
-      - name: AppImage
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          chmod +x "$RUNNER_TEMP/appimagetool"
-          # No FUSE on the runner: let the tool unpack itself.
-          export APPIMAGE_EXTRACT_AND_RUN=1
-          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" \
-            packaging/linux/appimage.sh target/release/shellrs "$VERSION" dist
-      - uses: actions/upload-artifact@v7
-        with:
-          name: linux
-          path: dist/*
-
   publish:
-    needs: [verify, macos, windows, linux]
+    needs: [verify, macos, windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     environment: release
@@ -322,7 +260,7 @@ jobs:
       - name: Collect
         run: |
           mkdir -p dist
-          cp artifacts/macos-aarch64/* artifacts/macos-x86_64/* artifacts/windows/* artifacts/linux/* dist/
+          cp artifacts/macos/* artifacts/windows/* dist/
           cp artifacts/notes/notes.md notes.md
           ls -l dist
       - name: Signing key

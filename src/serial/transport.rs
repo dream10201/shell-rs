@@ -123,9 +123,6 @@ fn open_error(device: &str, error: &io::Error) -> SharedString {
         // Windows tells a program that another one has the port open that
         // it may not open it.
         ErrorKind::PermissionDenied if cfg!(windows) => t!("serial.open.busy", device = device),
-        ErrorKind::PermissionDenied if cfg!(target_os = "linux") => {
-            t!("serial.open.denied_linux", device = device)
-        }
         ErrorKind::PermissionDenied => t!("serial.open.denied", device = device),
         _ => t!("serial.open.failed", device = device, error = error),
     }
@@ -402,19 +399,6 @@ mod tests {
             .unwrap();
         running.worker.join().unwrap().unwrap();
         assert!(started.elapsed() < Duration::from_secs(2));
-    }
-
-    /// macOS keeps a real port to its holder, but not a pseudo-terminal.
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_second_terminal_finds_the_port_taken() {
-        let line = line();
-        let _first = open_as_is(&line.device).unwrap();
-        let error = open_as_is(&line.device).unwrap_err();
-        assert_eq!(
-            open_error(&line.device, &error),
-            format!("串口 {} 已被占用：另一个标签或程序正在用它", line.device)
-        );
     }
 
     #[test]

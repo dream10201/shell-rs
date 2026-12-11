@@ -19,12 +19,10 @@ use crate::terminal::{TERMINAL_FIND_KEY_CONTEXT, TERMINAL_KEY_CONTEXT, terminal_
 
 /// The system this build runs on, which names the platform key in what is
 /// saved and reads `secondary-`.
-pub const HOST_OS: OperatingSystem = if cfg!(target_os = "macos") {
-    OperatingSystem::Mac
-} else if cfg!(windows) {
+pub const HOST_OS: OperatingSystem = if cfg!(windows) {
     OperatingSystem::Windows
 } else {
-    OperatingSystem::Linux
+    OperatingSystem::Mac
 };
 
 /// `keys` as written in the settings or in a shortcut's defaults.
@@ -239,9 +237,9 @@ pub static SHORTCUTS: [Shortcut; 29] = [
         "ctrl-t",
         NewLocalTerminal
     ),
-    // Ctrl+Shift+W elsewhere, as Windows Terminal, GNOME Terminal and
-    // Konsole close a tab: Ctrl+W is the shell's in a terminal (readline,
-    // vim's windows, nano's search), so it would close nothing there.
+    // Ctrl+Shift+W on Windows, as Windows Terminal closes a tab: Ctrl+W is
+    // the shell's in a terminal (readline, vim's windows, nano's search),
+    // so it would close nothing there.
     shortcut!(
         "close-tab",
         "app.shortcut.close_tab",
@@ -667,7 +665,7 @@ fn is_function_key(key: &str) -> bool {
 }
 
 /// Keys that type nothing with Shift either, as Shift+Insert pastes on
-/// Windows and Linux. Shift with an arrow stays out: it selects text in a
+/// Windows. Shift with an arrow stays out: it selects text in a
 /// field, and programs in a terminal use it.
 fn is_editing_key(key: &str) -> bool {
     matches!(

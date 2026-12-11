@@ -4,7 +4,6 @@ mod box_drawing;
 mod broadcast;
 mod directory;
 mod engine;
-mod environment;
 mod exec;
 mod font;
 mod highlight;
@@ -27,7 +26,6 @@ mod zmodem;
 pub(crate) use broadcast::BroadcastSelection;
 pub use directory::ReportedDirectory;
 pub use engine::{TerminalCell, TerminalEngine, TerminalEvent, TerminalSnapshot};
-pub(crate) use environment::strip_launcher_vars;
 pub use exec::{ExecTarget, exec_answer};
 pub use font::{
     DEFAULT_FONT_SIZE, DEFAULT_LINE_HEIGHT, FONT_SIZE_RANGE, LINE_HEIGHT_RANGE, TerminalFont,

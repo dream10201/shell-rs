@@ -47,6 +47,3 @@ fn pin(key: *const u8) {
         windows_sys::Win32::System::Memory::VirtualLock(key.cast(), LEN);
     }
 }
-
-#[cfg(not(any(unix, windows)))]
-fn pin(_: *const u8) {}

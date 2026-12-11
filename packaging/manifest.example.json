@@ -15,13 +15,6 @@
       "size": 41234567,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
-    "macos-x86_64": {
-      "urls": [
-        "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-macos-x86_64.app.zip"
-      ],
-      "size": 41234567,
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    },
     "windows-x86_64": {
       "urls": [
         "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-windows-x86_64-setup.exe"
@@ -35,20 +28,11 @@
       ],
       "size": 19234567,
       "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
-    },
-    "linux-x86_64": {
-      "urls": [
-        "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-linux-x86_64.AppImage"
-      ],
-      "size": 28234567,
-      "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
     }
   },
   "installers": {
     "macos-aarch64": "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-macos-aarch64.dmg",
-    "macos-x86_64": "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-macos-x86_64.dmg",
     "windows-x86_64": "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-windows-x86_64-setup.exe",
-    "windows-x86_64-portable": "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-windows-x86_64-portable.zip",
-    "linux-x86_64": "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-linux-x86_64.AppImage"
+    "windows-x86_64-portable": "https://github.com/dream10201/shell-rs/releases/download/v0.2.0/ShellRS-0.2.0-windows-x86_64-portable.zip"
   }
 }

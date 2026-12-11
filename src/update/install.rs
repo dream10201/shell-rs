@@ -2,10 +2,9 @@
 //!
 //! Who replaces ShellRS depends on how it was installed: a macOS bundle is
 //! swapped whole, the Windows setup program updates its own install, a
-//! Windows portable folder has its program files swapped, an AppImage is
-//! one file renamed over. Anything else (a development build, a
-//! copy still on its disk image, a distribution package) still hears about
-//! new versions but is sent to the download page.
+//! Windows portable folder has its program files swapped. Anything else (a
+//! development build, a copy still on its disk image) still hears about new
+//! versions but is sent to the download page.
 //!
 //! Staging does the slow part in the background right after the download
 //! is verified; applying is renames or starting a process, quick enough for
@@ -37,10 +36,6 @@ pub enum InstallKind {
     WindowsPortable {
         root: PathBuf,
     },
-    /// An AppImage file in a folder the user can write to.
-    AppImage {
-        file: PathBuf,
-    },
     Unsupported(Unsupported),
 }
 
@@ -60,8 +55,6 @@ pub enum Unsupported {
     NotBundled,
     /// Windows, neither installed by the setup program nor portable.
     NotInstalled,
-    /// Linux, not an AppImage: a distribution package or a build of its own.
-    NotAppImage,
     /// No package of ShellRS for this platform.
     Platform,
 }
@@ -78,7 +71,6 @@ impl Unsupported {
             }
             Self::NotBundled => t!("update.unsupported.not_bundled"),
             Self::NotInstalled => t!("update.unsupported.not_installed"),
-            Self::NotAppImage => t!("update.unsupported.not_appimage"),
             Self::Platform => t!("update.unsupported.platform"),
         };
         reason.to_string()
@@ -94,8 +86,6 @@ pub struct Surroundings<'a> {
     pub exe: &'a Path,
     /// macOS: the app bundle as the system sees it (`cx.app_path()`).
     pub bundle: Option<&'a Path>,
-    /// Linux: `$APPIMAGE`, set by the AppImage runtime.
-    pub appimage: Option<&'a Path>,
     /// Windows: the portable folder this copy runs from
     /// (`crate::app::portable_root`).
     pub portable: Option<&'a Path>,
@@ -150,19 +140,6 @@ pub fn detect(at: &Surroundings) -> InstallKind {
                 InstallKind::Unsupported(Unsupported::NotInstalled)
             }
         }
-        "linux" => match at.appimage {
-            Some(file) => {
-                let folder = file.parent().unwrap_or(Path::new("/"));
-                if (at.writable)(folder) {
-                    InstallKind::AppImage {
-                        file: file.to_path_buf(),
-                    }
-                } else {
-                    InstallKind::Unsupported(Unsupported::ReadOnly(folder.to_path_buf()))
-                }
-            }
-            None => InstallKind::Unsupported(Unsupported::NotAppImage),
-        },
         _ => InstallKind::Unsupported(Unsupported::Platform),
     }
 }
@@ -261,12 +238,10 @@ impl Installer for NoInstaller {
 /// The installer for this copy of ShellRS. `bundle` is `cx.app_path()`.
 pub fn system_installer(bundle: Option<PathBuf>) -> Arc<dyn Installer> {
     let exe = std::env::current_exe().unwrap_or_default();
-    let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
     let kind = detect(&Surroundings {
         os: std::env::consts::OS,
         exe: &exe,
         bundle: bundle.as_deref(),
-        appimage: appimage.as_deref(),
         portable: crate::app::portable_root(),
         writable: &is_writable,
         exists: &|path| path.exists(),
@@ -284,10 +259,6 @@ pub fn system_installer(bundle: Option<PathBuf>) -> Arc<dyn Installer> {
         #[cfg(windows)]
         InstallKind::WindowsPortable { root } => {
             Arc::new(super::install_portable::PortableInstaller::new(root))
-        }
-        #[cfg(target_os = "linux")]
-        InstallKind::AppImage { file } => {
-            Arc::new(super::install_linux::AppImageInstaller::new(file))
         }
         InstallKind::Unsupported(reason) => Arc::new(NoInstaller::new(reason)),
         #[allow(unreachable_patterns)]
@@ -325,14 +296,14 @@ fn is_writable(path: &Path) -> bool {
 
 /// A sibling of `path` named `name`, for staging next to an installed copy
 /// so that every rename stays on one volume.
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn sibling(path: &Path, name: &str) -> PathBuf {
     path.with_file_name(name)
 }
 
 /// Whether `name` is an update staged as `<prefix><version>` that this copy
 /// no longer needs: one not newer than `current`, or not named by a version.
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn is_stale_update(name: &str, prefix: &str, current: &Version) -> bool {
     name.strip_prefix(prefix)
         .is_some_and(|version| Version::parse(version).map_or(true, |version| version <= *current))
@@ -347,7 +318,6 @@ mod tests {
             os,
             exe,
             bundle: None,
-            appimage: None,
             portable: None,
             writable: &|_| true,
             exists: &|_| false,
@@ -462,32 +432,6 @@ mod tests {
                 ..at("windows", exe)
             }),
             InstallKind::WindowsSetup { exe: exe.into() }
-        );
-    }
-
-    #[test]
-    fn linux_outside_an_appimage_points_to_the_download_page() {
-        let exe = Path::new("/usr/bin/shellrs");
-        assert_eq!(
-            detect(&at("linux", exe)),
-            InstallKind::Unsupported(Unsupported::NotAppImage)
-        );
-        let file = Path::new("/home/me/Apps/ShellRS-x86_64.AppImage");
-        let mounted = Path::new("/tmp/.mount_ShellRabc/usr/bin/shellrs");
-        assert_eq!(
-            detect(&Surroundings {
-                appimage: Some(file),
-                ..at("linux", mounted)
-            }),
-            InstallKind::AppImage { file: file.into() }
-        );
-        assert_eq!(
-            detect(&Surroundings {
-                appimage: Some(file),
-                writable: &|_| false,
-                ..at("linux", mounted)
-            }),
-            InstallKind::Unsupported(Unsupported::ReadOnly("/home/me/Apps".into()))
         );
     }
 }

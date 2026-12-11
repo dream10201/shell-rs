@@ -8,6 +8,12 @@
 //! `secrets` (秘密的读写接口), `vault` (加密保险库), `app_lock` (应用锁), `settings` (设置), `instance` (单实例与外部连接的链接), `update` (在线升级),
 //! `connection` 与 `shared` (跨模块共用), `i18n` (多语言), `workspace` (窗口壳), `app` (动作、快捷键、资源).
 
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(windows, target_arch = "x86_64")
+)))]
+compile_error!("ShellRS builds for macOS on Apple silicon and Windows x64 only");
+
 pub mod app;
 pub mod app_lock;
 pub mod connection;

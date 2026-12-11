@@ -226,7 +226,8 @@ fn serve_updates_as(
     kind: InstallKind,
     platform: &'static str,
 ) -> UpdateFixture {
-    let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let pair =
+        minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     let keys = TrustedKeys::new([pair.pk.to_base64().as_str()]);
     let feed = Arc::new(FakeUpdateFeed {
         pair,
@@ -555,14 +556,14 @@ async fn an_unsupported_install_offers_the_download_page(cx: &mut TestAppContext
         cx,
         &workspace,
         Ok("0.2.0"),
-        InstallKind::Unsupported(Unsupported::NotAppImage),
+        InstallKind::Unsupported(Unsupported::NotBundled),
     );
     open_about_settings(cx, handle);
     in_frame(cx, handle, |window, cx| {
         window.click("check-for-updates", cx)
     });
     wait_for_update_status(cx, handle, |status| {
-        status == "发现新版本 0.2.0。这份 ShellRS 不是 AppImage，请用安装它的方式更新。"
+        status == "发现新版本 0.2.0。ShellRS 不是从应用程序包运行的，无法自动更新。"
     })
     .await;
     assert_eq!(fixture.downloads(), 0);

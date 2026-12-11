@@ -3,8 +3,7 @@
 //! A packaged ShellRS takes its icon from the bundle (`ShellRS.icns`, see
 //! `packaging/macos`). Run straight from `cargo run` there is no bundle,
 //! and macOS shows a generic program icon; this sets the logo at runtime
-//! instead. Windows reads the icon built into the executable (`build.rs`);
-//! Linux takes it from the desktop entry the AppImage carries.
+//! instead. Windows reads the icon built into the executable (`build.rs`).
 
 /// Show the logo in the Dock when ShellRS runs outside an app bundle.
 #[cfg(target_os = "macos")]

@@ -53,13 +53,9 @@ pub const FORWARD_PANEL_CONTEXT: &str = "ForwardPanel";
 /// Key context of the credential list.
 pub const CREDENTIAL_PANEL_CONTEXT: &str = "CredentialPanel";
 
-/// What Linux desktops match ShellRS's windows to its launcher by, for its
-/// icon in the dock: Wayland's app_id and X11's `WM_CLASS`, as
-/// `packaging/linux/shellrs.desktop` names them. Unused elsewhere.
-pub const DESKTOP_APP_ID: &str = "shellrs";
-
 /// The identity the system shows ShellRS's taskbar button under: the macOS
-/// bundle's, which the Windows setup gives its shortcuts too. A portable copy has one of its own, so that next to an installed
+/// bundle's, which the Windows setup gives its shortcuts too. A portable
+/// copy has one of its own, so that next to an installed
 /// copy it gets its own taskbar button and pinning it pins this copy.
 pub fn app_identity() -> &'static str {
     if portable_root().is_some() {
@@ -158,17 +154,7 @@ mod tests {
     use gpui_kit::TestAppContext;
     use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
 
-    use super::{DESKTOP_APP_ID, deepen_list_hover, deepened_hover};
-
-    #[test]
-    fn windows_carry_the_linux_launchers_window_class() {
-        let desktop = include_str!("../../packaging/linux/shellrs.desktop");
-        assert!(
-            desktop
-                .lines()
-                .any(|line| line == format!("StartupWMClass={DESKTOP_APP_ID}"))
-        );
-    }
+    use super::{deepen_list_hover, deepened_hover};
 
     #[gpui_kit::test]
     fn dark_hover_is_fainter_than_a_selected_row(cx: &mut TestAppContext) {

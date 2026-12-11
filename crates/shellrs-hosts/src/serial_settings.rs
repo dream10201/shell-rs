@@ -141,7 +141,7 @@ impl StopBits {
 }
 
 /// How either end tells the other to pause. DSR/DTR is not offered: the
-/// termios of macOS and Linux has no such mode.
+/// termios of macOS has no such mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlowControl {
     None,

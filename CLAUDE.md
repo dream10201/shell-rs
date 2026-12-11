@@ -16,6 +16,7 @@ ShellRS（crate 与二进制都叫 `shellrs`）是 Xshell 式的 SSH 主机管�
 
 用户定过的事，不要改回去。细节以使用手册和代码为准。
 
+- **平台**：只有 macOS（Apple Silicon）和 Windows x64，别的目标编译时报错（`src/lib.rs` 的 `compile_error!`）；Linux、Intel Mac 的代码、打包和 CI 都删了，不要加回来（用户定的）。三个核心 crate 不依赖平台，哪里都能编译和测试。
 - **界面语言**：跟随系统（默认）/ 简体中文 / English，即时生效；用 gpui-kit 自带的 `rust-i18n`。
 - **没有 SFTP**：1.0.2 起整个去掉了（SFTP 标签、右侧栏「文件」和目录跟随、编辑器、预览、查找文件、传输队列、`sftp://` 链接），手机端的 crate 也一并删了，不要加回来（用户定的）。
 - **文件传输**：只做上传和下载，入口是 SSH 终端标签栏右侧的两个按钮和右键菜单；「上传」按钮点开是「上传文件…」「上传文件夹…」两项（系统的选择框只有 macOS 能同时选文件和文件夹，用户定的），右键菜单里直接列这两项；走终端自己的连接、另开 exec 通道，用主机 shell 的 `cat`、`wc`、`mkdir`、`mv`、`find`（不用 SFTP 也不用 `scp`，用户定的）。上传先写 `.shellrs-part`、大小对了才改名替换；没有续传、没有文件列表；进度在状态栏、可取消，结束弹通知。只许一个通道的堡垒机上用不了，用 ZMODEM。
@@ -40,7 +41,7 @@ ShellRS（crate 与二进制都叫 `shellrs`）是 Xshell 式的 SSH 主机管�
 - **在线升级**：后台检查并下载，校验完才在标题栏亮按钮；对话框只有「查看更新内容」（打开本仓库 GitHub 上的更新日志）和「重启并安装」；不点也在退出时装好。检查只发 User-Agent。
 - **撰写窗格**：中间区底部一个（Xshell 式），发给在前的终端（本地远程都算，同右侧栏），Enter 发送、Shift+Enter 换行；快捷键和终端右键菜单开关，开没开记在设置里。
 - **命令广播**：标签图标前出现复选框，勾满两个自动排成分屏，撰写窗格改为发给全部（广播时它就是命令栏）；命令原样发出、不先清行；同步按键默认关。
-- **便携版**（各系统都有）：程序旁有 `data` 文件夹才算便携版（Linux、macOS 上要是空的或 ShellRS 用过的，别人的 `data` 不占），Windows 在 `shellrs.exe` 旁（安装程序装的那份不算）、Linux 在 `.AppImage` 旁、macOS 在 `ShellRS.app` 旁；全部数据和下载的升级包都在这个文件夹里，整个文件夹拿到别的电脑用同一个密码就能开，删掉就什么都不留。Windows 的 zip 既是首次下载也是升级包。
+- **便携版**（两个系统都有）：程序旁有 `data` 文件夹才算便携版（macOS 上要是空的或 ShellRS 用过的，别人的 `data` 不占），Windows 在 `shellrs.exe` 旁（安装程序装的那份不算）、macOS 在 `ShellRS.app` 旁；全部数据和下载的升级包都在这个文件夹里，整个文件夹拿到别的电脑用同一个密码就能开，删掉就什么都不留。Windows 的 zip 既是首次下载也是升级包。
 - **软件渲染**：CPU 渲染时终端少画几帧、光标不闪、关动画。
 - **窗口**：默认记住大小和位置。左右侧栏拖动后的宽度记在设置里、下次启动照旧（左默认 280 最窄 180，右默认 320 最窄 220），「设置 › 应用 › 窗口 › 侧栏宽度」恢复默认（用户定的）。macOS 菜单栏只有「ShellRS」和「窗口」两个菜单，同其他 Mac 应用（issue #88）；⌘H、⌥⌘H、⌘M 是固定键，不进快捷键设置，也不能设给别的功能；不做「编辑」菜单（终端的 ⌘C、⌘V 有自己的规则）。
 - **终端交互**：选中复制默认关；右键默认显示菜单。远程终端断开后按 Enter 在原标签重连，按 Space 关闭标签页。
@@ -50,8 +51,8 @@ ShellRS（crate 与二进制都叫 `shellrs`）是 Xshell 式的 SSH 主机管�
 - **没有终端通知和系统通知**：程序请求的通知（OSC 9 / 777）、响铃提醒、关键字高亮规则的「通知」和系统通知整个去掉了，不写注册表（Windows 上系统通知要登记 `HKCU\Software\Classes\AppUserModelId`），不要加回来（用户定的）；窗口里的提示（操作结果、出错）照旧。
 - **字号**：界面字号在「外观」里，默认 16、Windows 14（对齐系统 9pt 正文）；⌘= / ⌘- / ⌘0 在终端里调终端字号，在终端外调界面字号。
 - **主题**：浅色、深色各选一套；「界面跟随主题」默认关，界面是中性灰、只有终端配色（用户试过，别改回去）。默认深色用炭灰，不用近黑。只有内置主题，只收宽松许可的配色。
-- **应用锁**：就是加密，必须设密码、关不掉（用户定的）。首次启动先设应用锁密码（至少 8 个字符，输两遍，「开始使用」），每次启动和锁定后都要输入；忘了密码数据就再也打不开。ShellRS 存的东西都封在数据目录的 `vault/` 里：数据库 `shellrs.db`、`settings.json`、`known_hosts`、`keys/`、`terminal-output/`、`compose-history.json`、`secrets`（密码、口令、代理密码、同步的密钥和登录）；不加密的只有 `vault/vault.json`（Argon2id 参数、盐、nonce、包裹后的数据密钥，没有密码）和 `window.json`（输密码前就要用）。Argon2id（256 MiB、3 轮、4 路、32 字节随机盐）把密码变成包裹密钥，包裹随机的 256 位数据密钥；每个文件用数据密钥经 XChaCha20-Poly1305 加密、绑定文件名。改密码只重新包裹数据密钥，不重写文件。完全不用系统钥匙串。不迁移：1.0.5 之前的明文数据和钥匙串里的密码不读也不删，从空库开始（用户定的）。锁定就是忘掉内存里的密钥和主机库：封着的读不了也写不了，主机库写盘后从内存卸掉（`HostStore::unload`，只留不保存的主机；写不进文件或没有文件时不卸），解锁时从 `shellrs.db` 重新载入，临时连接、外部连接的密码也一并忘掉（重连时再问）；开着的终端和端口转发照常跑（用户定的），锁定期间不新建连接、不自动重连、不同步、不保存，期间的改动解锁后写下。输密码之前窗口用系统语言和默认主题（设置也封着）。输应用锁密码的输入框（设密码、解锁、改密码）关掉输入法、只打英文（用户定的）：在 Input 后面再登记一个 `accepts_text_input` 为 false 的输入处理器（`LatinInput`），Windows 和 Wayland 据此关输入法；macOS 不认这个，得到焦点时切到英文键盘；X11 管不了。「设置 › 应用 › 应用锁」只有「立即锁定」和「修改密码…」。「多久未操作自动锁定」和「电脑锁屏时锁定」（默认关）都由工作区每秒一次的循环查，锁屏状态经 `ScreenState`（macOS 会话字典、Windows WTS、Linux logind 的 `LockedHint`）。
-- **键盘快捷键**：设置里单独一类，只收主要功能；冲突就拒绝。终端里只按 Ctrl 加字母的通用快捷键让给 shell，所以「关闭标签」在 Windows / Linux 默认 Ctrl+Shift+W（同 Windows Terminal；不把 Ctrl+W 从 shell 抢过来，用户定的）；「显示或隐藏 ShellRS」是系统级快捷键，默认不设键。
+- **应用锁**：就是加密，必须设密码、关不掉（用户定的）。首次启动先设应用锁密码（至少 8 个字符，输两遍，「开始使用」），每次启动和锁定后都要输入；忘了密码数据就再也打不开。ShellRS 存的东西都封在数据目录的 `vault/` 里：数据库 `shellrs.db`、`settings.json`、`known_hosts`、`keys/`、`terminal-output/`、`compose-history.json`、`secrets`（密码、口令、代理密码、同步的密钥和登录）；不加密的只有 `vault/vault.json`（Argon2id 参数、盐、nonce、包裹后的数据密钥，没有密码）和 `window.json`（输密码前就要用）。Argon2id（256 MiB、3 轮、4 路、32 字节随机盐）把密码变成包裹密钥，包裹随机的 256 位数据密钥；每个文件用数据密钥经 XChaCha20-Poly1305 加密、绑定文件名。改密码只重新包裹数据密钥，不重写文件。完全不用系统钥匙串。不迁移：1.0.5 之前的明文数据和钥匙串里的密码不读也不删，从空库开始（用户定的）。锁定就是忘掉内存里的密钥和主机库：封着的读不了也写不了，主机库写盘后从内存卸掉（`HostStore::unload`，只留不保存的主机；写不进文件或没有文件时不卸），解锁时从 `shellrs.db` 重新载入，临时连接、外部连接的密码也一并忘掉（重连时再问）；开着的终端和端口转发照常跑（用户定的），锁定期间不新建连接、不自动重连、不同步、不保存，期间的改动解锁后写下。输密码之前窗口用系统语言和默认主题（设置也封着）。输应用锁密码的输入框（设密码、解锁、改密码）关掉输入法、只打英文（用户定的）：在 Input 后面再登记一个 `accepts_text_input` 为 false 的输入处理器（`LatinInput`），Windows 据此关输入法；macOS 不认这个，得到焦点时切到英文键盘。「设置 › 应用 › 应用锁」只有「立即锁定」和「修改密码…」。「多久未操作自动锁定」和「电脑锁屏时锁定」（默认关）都由工作区每秒一次的循环查，锁屏状态经 `ScreenState`（macOS 会话字典、Windows WTS）。
+- **键盘快捷键**：设置里单独一类，只收主要功能；冲突就拒绝。终端里只按 Ctrl 加字母的通用快捷键让给 shell，所以「关闭标签」在 Windows 默认 Ctrl+Shift+W（同 Windows Terminal；不把 Ctrl+W 从 shell 抢过来，用户定的）；「显示或隐藏 ShellRS」是系统级快捷键，默认不设键。
 - **关键字高亮**：设置里单独一类；规则是正则、颜色任意；总开关默认关，预置三条示例。
 
 ## 常用命令
@@ -72,7 +73,7 @@ cargo clippy --all-targets -- -D warnings   # 必须无警告
 cargo fmt --check
 ```
 
-工具链由 `rust-toolchain.toml` 固定；`Cargo.lock` 里的 `gpui-pre*` 和 `cc` 不要随手 `cargo update`。本终端的 `screencapture` 被拦，视觉检查靠 UI 测试或让用户看窗口。
+应用本身只在 macOS（Apple Silicon）和 Windows x64 上编译；在别的机器上用 `cargo check|clippy --target aarch64-apple-darwin|x86_64-pc-windows-msvc --all-targets` 交叉检查（C 依赖的构建脚本要有能用的 C 编译器，只做检查时可以用写空目标文件的替身）。工具链由 `rust-toolchain.toml` 固定；`Cargo.lock` 里的 `gpui-pre*` 和 `cc` 不要随手 `cargo update`。本终端的 `screencapture` 被拦，视觉检查靠 UI 测试或让用户看窗口。
 
 ## 架构
 
@@ -168,7 +169,7 @@ Cargo workspace，`cargo` 命令覆盖全部四个包：
 
 ### 升级、发布、平台
 
-- **进程内存**：启动时 Linux 关掉 dumpable，Windows 给进程换上只许结束、等待、查询的 DACL（同用户的非提权进程读不了内存、注入不了），macOS 的包（ad-hoc 的也是）带 hardened runtime。
+- **进程内存**：启动时 Windows 给进程换上只许结束、等待、查询的 DACL（同用户的非提权进程读不了内存、注入不了），macOS 的包（ad-hoc 的也是）带 hardened runtime。
 - **Windows** 只在 CI 上编译和测试：`windows.yml` 按路径触发，新加 `cfg(windows)` 代码的文件要加进那个列表。发布版是 GUI 子系统。C 运行库静态链接（`.cargo/config.toml` 的 `+crt-static`）：动态链接要 `VCRUNTIME140.dll`，LTSC 版和没装 VC++ 运行库的系统启动不了；`scripts/windows-runtime.ps1` 在 CI 里查 exe 的导入表。
 - 在线升级在 UI 测试里没有真实服务，测试从不联网。
 - **发布走 tag**（`docs/release.md`）：写好两份更新日志后运行 `scripts/release.sh x.y.z`，它改版本号、提交、打 tag、推送；流水线给包签名（minisign，私钥在 `release` 环境的 `MINISIGN_SECRET_KEY`）、建 GitHub Release，最后把清单提交到 `update` 分支的 `v1/<通道>.json`，客户端从 raw.githubusercontent.com 读它；不用 R2、Cloudflare 和官网。没有 Apple 的 secrets 时 macOS 包是 ad-hoc 签名、不公证。更新日志由改版本号的提交写，中英两份（`CHANGELOG.zh.md`、`CHANGELOG.md`）都要有，功能提交不改。

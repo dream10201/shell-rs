@@ -12,8 +12,6 @@ pub mod feed;
 pub mod install;
 // Each platform's installer also builds in the tests elsewhere, as far as
 // its system calls allow, so that a Mac runs them all.
-#[cfg(any(target_os = "linux", all(test, unix)))]
-pub mod install_linux;
 #[cfg(any(target_os = "macos", test))]
 pub mod install_macos;
 #[cfg(any(windows, test))]

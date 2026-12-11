@@ -54,7 +54,7 @@ pub(super) fn quit(cx: &mut App) {
 }
 
 /// Whether the guard holds a quit back, asked from inside the window: when
-/// its close button would quit (Windows and Linux).
+/// its close button would quit (Windows).
 pub fn quit_held_back(window: &mut Window, cx: &mut App) -> bool {
     match cx.try_global::<QuitGuard>().map(|guard| guard.ask.clone()) {
         Some(ask) => ask(window, cx),

@@ -68,8 +68,3 @@ fn connect(pipe: &Path) -> io::Result<std::fs::File> {
     }
     Ok(pipe)
 }
-
-#[cfg(not(any(unix, windows)))]
-fn connect(_: &Path) -> io::Result<std::fs::File> {
-    Err(io::ErrorKind::Unsupported.into())
-}

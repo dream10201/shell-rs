@@ -18,8 +18,7 @@ pub const SETUP_UNINSTALLER: &str = "unins000.exe";
 /// The directory holding ShellRS's own files, e.g.
 /// `~/Library/Application Support/shellrs` on macOS: `SHELLRS_DATA_DIR`,
 /// else a portable copy's `data` folder (one beside the program, on every
-/// system), else the system's place for application data. Falls back to the current directory on the platforms
-/// where `dirs` has nothing to offer.
+/// system), else the system's place for application data.
 pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os(DATA_DIR_ENV) {
         return PathBuf::from(dir);
@@ -123,18 +122,14 @@ pub fn portable_root() -> Option<&'static Path> {
         // letter case would give a copy opened again another pipe.
         let exe = std::env::current_exe().ok()?;
         let exe = dunce::canonicalize(&exe).unwrap_or(exe);
-        let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
-        portable_root_of(&program(&exe, appimage.as_deref()))
+        portable_root_of(&program(&exe))
     })
     .as_deref()
 }
 
-/// What the user sees as the program, and moves as one thing: the Linux
-/// AppImage, the macOS app bundle, else the executable itself.
-fn program(exe: &Path, appimage: Option<&Path>) -> PathBuf {
-    if let Some(appimage) = appimage {
-        return appimage.to_path_buf();
-    }
+/// What the user sees as the program, and moves as one thing: the macOS
+/// app bundle, else the executable itself.
+fn program(exe: &Path) -> PathBuf {
     exe.ancestors()
         .find(|path| path.extension().is_some_and(|extension| extension == "app"))
         .unwrap_or(exe)
@@ -152,7 +147,7 @@ pub(crate) fn portable_root_of(exe: &Path) -> Option<PathBuf> {
 
 /// Whether `data` is a folder ShellRS may keep its data in: an empty one,
 /// or one it has used. Someone else's `data` folder that happens to be
-/// beside the program (in Downloads, in `/usr/bin`) is left alone.
+/// beside the program (in Downloads, in `/Applications`) is left alone.
 fn is_portable_data(data: &Path) -> bool {
     const OURS: [&str; 3] = ["vault", "window.json", "instance.sock"];
     let Ok(entries) = std::fs::read_dir(data) else {
@@ -200,23 +195,18 @@ mod tests {
     }
 
     #[test]
-    fn the_program_is_the_appimage_or_the_app_bundle_when_there_is_one() {
-        let exe = Path::new("/tmp/.mount_ShellRabc/usr/bin/shellrs");
-        let appimage = Path::new("/home/me/tools/ShellRS.AppImage");
-        assert_eq!(super::program(exe, Some(appimage)), appimage);
-        assert_eq!(super::program(exe, None), exe);
+    fn the_program_is_the_app_bundle_when_there_is_one() {
+        let exe = Path::new(r"D:\Tools\ShellRS\shellrs.exe");
+        assert_eq!(super::program(exe), exe);
         let exe = Path::new("/Volumes/Stick/ShellRS.app/Contents/MacOS/shellrs");
-        assert_eq!(
-            super::program(exe, None),
-            Path::new("/Volumes/Stick/ShellRS.app")
-        );
+        assert_eq!(super::program(exe), Path::new("/Volumes/Stick/ShellRS.app"));
     }
 
     #[cfg(not(windows))]
     #[test]
     fn someone_elses_data_folder_is_not_taken() {
         let root = tempfile::tempdir().unwrap();
-        let exe = root.path().join("ShellRS.AppImage");
+        let exe = root.path().join("ShellRS.app");
         let data = root.path().join(PORTABLE_DATA);
         fs::create_dir(&data).unwrap();
         fs::write(data.join("holiday.csv"), "").unwrap();

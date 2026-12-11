@@ -392,7 +392,7 @@ mod tests {
             None
         );
         let mut unsupported = snapshot(Phase::Available);
-        unsupported.unsupported = Some(Unsupported::NotAppImage);
+        unsupported.unsupported = Some(Unsupported::NotBundled);
         assert_eq!(unsupported.step(), Some(UpdateStep::DownloadPage));
         let mut up_to_date = snapshot(Phase::UpToDate);
         up_to_date.release = None;
@@ -413,7 +413,7 @@ mod tests {
         );
 
         let mut unsupported = snapshot(Phase::Available);
-        unsupported.unsupported = Some(Unsupported::NotAppImage);
+        unsupported.unsupported = Some(Unsupported::NotBundled);
         assert_eq!(label(&unsupported).as_deref(), Some("新版本 0.2.0 可用"));
         assert!(unsupported.needs_download_page());
         assert!(!unsupported.can_download());

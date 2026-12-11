@@ -6,7 +6,7 @@ pub trait ScreenState: Send + Sync + 'static {
     fn is_locked(&self) -> bool;
 }
 
-/// A computer whose screen never locks: tests, and systems that cannot say.
+/// A computer whose screen never locks, for tests.
 pub struct NoScreen;
 
 impl ScreenState for NoScreen {
@@ -15,13 +15,9 @@ impl ScreenState for NoScreen {
     }
 }
 
-/// The system's lock screen: the login session on macOS and Windows,
-/// logind's `LockedHint` on Linux (GNOME and KDE set it).
+/// The system's lock screen: the login session.
 pub fn system_screen() -> Arc<dyn ScreenState> {
-    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-    return Arc::new(system::Screen::new());
-    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-    Arc::new(NoScreen)
+    Arc::new(system::Screen::new())
 }
 
 #[cfg(target_os = "macos")]
@@ -123,52 +119,5 @@ mod system {
                 locked
             }
         }
-    }
-}
-
-#[cfg(target_os = "linux")]
-mod system {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    };
-
-    pub struct Screen(Arc<AtomicBool>);
-
-    impl Screen {
-        /// logind says when the hint changes; a thread waits for that.
-        pub fn new() -> Self {
-            let locked = Arc::new(AtomicBool::new(false));
-            let flag = locked.clone();
-            let _ = std::thread::Builder::new()
-                .name("screen-lock".into())
-                .spawn(move || {
-                    let _ = watch(&flag);
-                });
-            Self(locked)
-        }
-    }
-
-    impl super::ScreenState for Screen {
-        fn is_locked(&self) -> bool {
-            self.0.load(Ordering::Relaxed)
-        }
-    }
-
-    fn watch(locked: &AtomicBool) -> zbus::Result<()> {
-        let connection = zbus::blocking::Connection::system()?;
-        let session = zbus::blocking::Proxy::new(
-            &connection,
-            "org.freedesktop.login1",
-            "/org/freedesktop/login1/session/auto",
-            "org.freedesktop.login1.Session",
-        )?;
-        locked.store(session.get_property("LockedHint")?, Ordering::Relaxed);
-        for change in session.receive_property_changed::<bool>("LockedHint") {
-            if let Ok(hint) = change.get() {
-                locked.store(hint, Ordering::Relaxed);
-            }
-        }
-        Ok(())
     }
 }

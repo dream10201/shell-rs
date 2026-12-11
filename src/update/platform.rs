@@ -1,9 +1,6 @@
 //! Which package of a release fits this machine.
 //!
-//! The keys are part of the manifest format, so they never change. macOS
-//! packages match the running binary's architecture. Existing universal
-//! builds select their native half's package; an Intel build under Rosetta
-//! keeps receiving Intel packages until the user installs the ARM build. A
+//! The keys are part of the manifest format, so they never change. A
 //! portable copy on Windows has a key of its own: its package is a zip, not
 //! the setup program.
 
@@ -16,16 +13,10 @@ pub const WINDOWS_PORTABLE: &str = "windows-x86_64-portable";
 
 /// The manifest's key for this build's platform.
 pub fn platform_key() -> &'static str {
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        "macos-aarch64"
-    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        "macos-x86_64"
-    } else if cfg!(all(windows, target_arch = "x86_64")) {
+    if cfg!(windows) {
         "windows-x86_64"
-    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        "linux-x86_64"
     } else {
-        "unsupported"
+        "macos-aarch64"
     }
 }
 
@@ -41,12 +32,9 @@ pub fn package_key(portable: bool) -> &'static str {
 /// The platform as 设置 › 关于 names it.
 pub fn platform_label(portable: bool) -> SharedString {
     match package_key(portable) {
-        "macos-aarch64" => "macOS · Apple Silicon".into(),
-        "macos-x86_64" => "macOS · Intel".into(),
         "windows-x86_64" => "Windows · x64".into(),
         WINDOWS_PORTABLE => t!("update.platform.windows_portable"),
-        "linux-x86_64" => "Linux · x64".into(),
-        _ => std::env::consts::OS.into(),
+        _ => "macOS · Apple Silicon".into(),
     }
 }
 
@@ -73,12 +61,6 @@ mod tests {
             agent.ends_with(&format!("{})", std::env::consts::ARCH)),
             "{agent}"
         );
-    }
-
-    #[test]
-    fn this_machine_has_a_package() {
-        assert_ne!(platform_key(), "unsupported");
-        assert!(!platform_label(false).is_empty());
     }
 
     #[test]

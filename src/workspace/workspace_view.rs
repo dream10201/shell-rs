@@ -113,7 +113,6 @@ pub fn window_options(
             width: px(960.),
             height: px(600.),
         }),
-        app_id: Some(crate::app::DESKTOP_APP_ID.into()),
         ..TitleBar::window_options()
     }
 }
@@ -353,7 +352,7 @@ impl Workspace {
         let mut subscriptions = vec![
             // What the saved terminals show, for the next launch to draw: the
             // workspace goes with its window, as ShellRS quits (and on
-            // Windows and Linux as the window closes, before it quits).
+            // Windows as the window closes, before it quits).
             // So are the sidebars' widths, if a drag has not settled.
             cx.on_release(|this, cx| {
                 this.keep_on_close(cx);
@@ -473,7 +472,7 @@ impl Workspace {
 
         // A fixture's hosts start with a terminal tab each.
         let connected: Vec<HostId> = store.read(cx).starting_terminals().to_vec();
-        // ⌘Q (and on Windows and Linux the window's close button) waits for
+        // ⌘Q (and on Windows the window's close button) waits for
         // a last round of sync.
         let this = cx.weak_entity();
         crate::app::set_quit_guard(

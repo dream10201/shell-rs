@@ -96,7 +96,7 @@ impl Workspace {
         let latest = Rc::new(RefCell::new(WindowState::capture(window, cx)));
         // Written again on quitting, in case a change has not settled, with
         // 设置 › 应用 › 窗口 as it is then. The app's, not this view's: on
-        // Windows and Linux closing the window has dropped the view by then.
+        // Windows closing the window has dropped the view by then.
         App::on_app_quit(cx, {
             let (latest, path, settings) = (latest.clone(), path.clone(), self.settings().clone());
             move |cx| {

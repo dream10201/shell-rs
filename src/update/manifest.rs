@@ -164,7 +164,7 @@ pub(crate) mod tests {
               "notes": "### 新增\n- 在线升级",
               "assets": {{
                 "macos-aarch64": {{ "urls": ["https://github.com/dream10201/shell-rs/releases/download/a.zip"], "size": 3, "sha256": "ab" }},
-                "linux-x86_64": {{ "urls": ["https://github.com/dream10201/shell-rs/releases/download/b.AppImage"], "size": 4, "sha256": "cd" }}
+                "windows-x86_64": {{ "urls": ["https://github.com/dream10201/shell-rs/releases/download/b.exe"], "size": 4, "sha256": "cd" }}
               }},
               "installers": {{ "macos-aarch64": "https://github.com/dream10201/shell-rs/releases/download/a.dmg" }},
               "something_added_later": {{ "ignored": true }}
@@ -216,11 +216,11 @@ pub(crate) mod tests {
         let beta = manifest_text("0.2.0-beta.3");
         let beta = parse(&beta).unwrap().unwrap();
         assert!(matches!(
-            beta.offer(&v("0.2.0-beta.2"), "linux-x86_64", 0.5),
+            beta.offer(&v("0.2.0-beta.2"), "windows-x86_64", 0.5),
             Offer::Update(_)
         ));
         assert_eq!(
-            beta.offer(&v("0.2.0"), "linux-x86_64", 0.5),
+            beta.offer(&v("0.2.0"), "windows-x86_64", 0.5),
             Offer::UpToDate
         );
     }
@@ -228,7 +228,7 @@ pub(crate) mod tests {
     #[test]
     fn a_manifest_without_this_platform_offers_nothing() {
         assert_eq!(
-            manifest("0.2.0").offer(&v("0.1.0"), "windows-x86_64", 0.5),
+            manifest("0.2.0").offer(&v("0.1.0"), "windows-x86_64-portable", 0.5),
             Offer::UpToDate
         );
     }
@@ -305,13 +305,7 @@ pub(crate) mod tests {
     fn the_example_manifest_parses() {
         let text = include_str!("../../packaging/manifest.example.json");
         let manifest = parse(text).unwrap().expect("schema 1");
-        for platform in [
-            "macos-aarch64",
-            "macos-x86_64",
-            "windows-x86_64",
-            "windows-x86_64-portable",
-            "linux-x86_64",
-        ] {
+        for platform in ["macos-aarch64", "windows-x86_64", "windows-x86_64-portable"] {
             assert!(manifest.assets.contains_key(platform), "{platform}");
             assert!(manifest.installers.contains_key(platform), "{platform}");
         }

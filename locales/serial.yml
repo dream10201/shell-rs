@@ -10,9 +10,6 @@ serial.open.busy:
 serial.open.denied:
   zh-CN: "没有权限打开串口 %{device}"
   en: "You don’t have permission to open the serial port %{device}"
-serial.open.denied_linux:
-  zh-CN: "没有权限打开串口 %{device}：把当前用户加入 dialout 组，重新登录后再试"
-  en: "You don’t have permission to open the serial port %{device}. Add your user to the dialout group, then log in again."
 serial.open.failed:
   zh-CN: "无法打开串口 %{device}：%{error}"
   en: "Couldn’t open the serial port %{device}: %{error}"

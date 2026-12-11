@@ -1188,12 +1188,6 @@ async fn connect_agent(location: &AgentLocation) -> Result<Agent, AgentProblem> 
     }
 }
 
-#[cfg(not(any(unix, windows)))]
-async fn connect_agent(location: &AgentLocation) -> Result<Agent, AgentProblem> {
-    let _ = location;
-    Err(AgentProblem::Unreachable(AgentUnreachable::Unsupported))
-}
-
 fn key_paths(login: &HostLogin, key_dir: Option<&Path>) -> Result<Vec<PathBuf>> {
     if login.method == LoginMethod::Key {
         return login
