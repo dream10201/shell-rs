@@ -4,6 +4,16 @@
 
 One section per version, titled `## [version]`, optionally followed by a date. Each section is written in English here and in Chinese in [CHANGELOG.zh.md](CHANGELOG.zh.md), in the same change. The release workflow (`.github/workflows/release.yml`) takes the section with the tag’s version, as it is, for the GitHub release. ShellRS’s update dialog opens the changelog on GitHub with What’s new: CHANGELOG.zh.md for the Chinese interface, this file for the others. Written in Markdown, for users.
 
+## [1.0.16]
+
+### Improved
+
+- Dependencies are updated to their latest versions, including SQLite (rusqlite 0.44).
+
+### Removed
+
+- Linux and Intel Mac builds. ShellRS is now released for macOS on Apple Silicon and for Windows x64 only.
+
 ## [1.0.15]
 
 ### Improved
