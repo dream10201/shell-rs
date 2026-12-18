@@ -1571,14 +1571,17 @@ impl Element for TerminalElement {
         let mut lines = Vec::with_capacity(self.snapshot.rows);
         let mut backgrounds = Vec::new();
         let mut drawn = Vec::new();
+        let mut text = String::with_capacity(self.snapshot.columns);
+        let mut runs = Vec::<TextRun>::new();
         for (row_index, row) in self
             .snapshot
             .cells
             .chunks(self.snapshot.columns)
             .enumerate()
         {
-            let mut text = String::new();
-            let mut runs = Vec::new();
+            text.clear();
+            runs.clear();
+            let mut last_style = None;
             let mut background_start = 0;
             let mut background_color = None;
 
@@ -1613,7 +1616,6 @@ impl Element for TerminalElement {
                 }
 
                 let character = painted_cell_text(&cell.character, cell.flags);
-                let font = terminal_font(text_style.font(), cell.flags);
                 // A rule's color, dimmed as the program dimmed the text.
                 let highlight = cell.highlight.map(|highlight| {
                     let color = highlight.hsla();
@@ -1657,34 +1659,50 @@ impl Element for TerminalElement {
                 };
                 let len = character.len();
                 text.push_str(character);
-                runs.push(TextRun {
-                    len,
-                    font,
-                    color,
-                    background_color: None,
-                    underline: match link {
-                        Some(color) => Some(UnderlineStyle {
-                            thickness: px(1.),
-                            color: Some(color),
-                            wavy: false,
-                        }),
-                        None => {
-                            cell.flags
-                                .intersects(Flags::ALL_UNDERLINES)
-                                .then_some(UnderlineStyle {
-                                    thickness: px(1.),
-                                    color: Some(text_color),
-                                    wavy: cell.flags.contains(Flags::UNDERCURL),
-                                })
-                        }
-                    },
-                    strikethrough: cell.flags.contains(Flags::STRIKEOUT).then_some(
-                        StrikethroughStyle {
+                let underline = match link {
+                    Some(color) => Some(UnderlineStyle {
+                        thickness: px(1.),
+                        color: Some(color),
+                        wavy: false,
+                    }),
+                    None => {
+                        cell.flags
+                            .intersects(Flags::ALL_UNDERLINES)
+                            .then_some(UnderlineStyle {
+                                thickness: px(1.),
+                                color: Some(text_color),
+                                wavy: cell.flags.contains(Flags::UNDERCURL),
+                            })
+                    }
+                };
+                let strikethrough =
+                    cell.flags
+                        .contains(Flags::STRIKEOUT)
+                        .then_some(StrikethroughStyle {
                             thickness: px(1.),
                             color: Some(text_color),
-                        },
-                    ),
-                });
+                        });
+                let style = (
+                    cell.flags & (Flags::BOLD | Flags::ITALIC),
+                    color,
+                    underline,
+                    strikethrough,
+                );
+                if last_style == Some(style)
+                    && let Some(last) = runs.last_mut()
+                {
+                    last.len += len;
+                } else {
+                    last_style = Some(style);
+                    runs.push(TextRun {
+                        len,
+                        font: terminal_font(text_style.font(), cell.flags),
+                        color,
+                        background_color: None,
+                        underline,
+                        strikethrough,
+                    });
+                }
             }
             push_background(
                 &mut backgrounds,
@@ -1694,7 +1712,7 @@ impl Element for TerminalElement {
                 background_color.unwrap_or(palette.background),
             );
             let line = window.text_system().shape_line(
-                text.into(),
+                text.as_str().into(),
                 font_size,
                 &runs,
                 // `force_width` is the width of one glyph cell, not the maximum

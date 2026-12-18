@@ -226,7 +226,7 @@ impl SshTerminalTransport {
                 },
                 message = channel.wait() => match message {
                     Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
-                        if events.send(TerminalTransportEvent::Output(data.to_vec())).await.is_err() {
+                        if events.send(TerminalTransportEvent::Output(data.into())).await.is_err() {
                             break;
                         }
                     }

@@ -40,7 +40,7 @@ pub type AlacrittyTerm = Term<TerminalEventProxy>;
 
 #[derive(Clone, Debug)]
 pub struct TerminalCell {
-    pub character: String,
+    pub character: SharedString,
     pub foreground: Color,
     pub background: Color,
     pub flags: Flags,
@@ -71,18 +71,31 @@ pub struct TerminalSnapshot {
 
 impl TerminalSnapshot {
     pub fn visible_text(&self) -> String {
-        self.cells
-            .chunks(self.columns)
-            .map(|row| {
-                row.iter()
-                    .filter(|cell| !cell.flags.contains(Flags::WIDE_CHAR_SPACER))
-                    .map(|cell| cell.character.as_str())
-                    .collect::<String>()
-                    .trim_end()
-                    .to_owned()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        let mut text = String::with_capacity(self.cells.len());
+        for (index, row) in self.cells.chunks(self.columns).enumerate() {
+            if index > 0 {
+                text.push('\n');
+            }
+            let start = text.len();
+            for cell in row {
+                if !cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                    text.push_str(&cell.character);
+                }
+            }
+            text.truncate(start + text[start..].trim_end().len());
+        }
+        text
+    }
+}
+
+fn cell_text(cell: &Cell) -> SharedString {
+    match cell.zerowidth() {
+        Some(extra) if !extra.is_empty() => {
+            let mut text = cell.c.to_string();
+            text.extend(extra);
+            text.into()
+        }
+        _ => cell.c.into(),
     }
 }
 
@@ -206,6 +219,7 @@ impl TerminalEngine {
             let mut drawn: Option<Instant> = None;
             let mut undrawn = false;
             let mut active = Instant::now();
+            let mut batch = Vec::new();
             loop {
                 let mut told = busy.try_recv().is_ok();
                 if told || undrawn || active.elapsed() < QUIET_AFTER {
@@ -218,7 +232,7 @@ impl TerminalEngine {
                         Either::Right((Err(_), _)) => break,
                     }
                 }
-                let batch: Vec<_> = events.try_iter().collect();
+                batch.extend(events.try_iter());
                 if told || !batch.is_empty() {
                     active = Instant::now();
                 }
@@ -229,7 +243,7 @@ impl TerminalEngine {
                 let draw = crate::app::frame_due(drawn, now);
                 if this
                     .update(cx, |this, cx| {
-                        for event in batch {
+                        for event in batch.drain(..) {
                             if let Some(event) = this.handle_event(event, cx) {
                                 cx.emit(event);
                             }
@@ -717,28 +731,20 @@ impl TerminalEngine {
         let mut marker = MatchMarker::new(&matches, focused.as_ref());
         let mut links = LinkMarker::new(visible_links(&term, &mut self.url_search.borrow_mut()));
         let highlights = self.highlights.screen(&term);
-        let mut cells: Vec<_> = content
-            .display_iter
-            .map(|indexed| {
-                let mut character = indexed.cell.c.to_string();
-                if let Some(zerowidth) = indexed.cell.zerowidth() {
-                    character.extend(zerowidth);
-                }
-                TerminalCell {
-                    character,
-                    foreground: indexed.cell.fg,
-                    background: indexed.cell.bg,
-                    flags: indexed.cell.flags,
-                    selected: selection.is_some_and(|range| is_selected(&range, &indexed)),
-                    search: marker.mark(indexed.point),
-                    link: links.mark(indexed.point, indexed.cell.hyperlink()),
-                    highlight: highlights.color(
-                        (indexed.point.line.0 + display_offset) as usize,
-                        indexed.point.column.0,
-                    ),
-                }
-            })
-            .collect();
+        let mut cells = Vec::with_capacity(columns * term.screen_lines());
+        cells.extend(content.display_iter.map(|indexed| TerminalCell {
+            character: cell_text(indexed.cell),
+            foreground: indexed.cell.fg,
+            background: indexed.cell.bg,
+            flags: indexed.cell.flags,
+            selected: selection.is_some_and(|range| is_selected(&range, &indexed)),
+            search: marker.mark(indexed.point),
+            link: links.mark(indexed.point, indexed.cell.hyperlink()),
+            highlight: highlights.color(
+                (indexed.point.line.0 + display_offset) as usize,
+                indexed.point.column.0,
+            ),
+        }));
         normalize_wide_character_selection(&mut cells, columns);
         TerminalSnapshot {
             columns,
@@ -2034,6 +2040,16 @@ mod tests {
             .unwrap()
             .update(Point::new(Line(1), Column(1)), Side::Right);
         assert_eq!(term.selection_to_string().as_deref(), Some("b你cd"));
+    }
+
+    #[test]
+    fn snapshot_text_preserves_wide_and_combining_characters() {
+        let mut term = test_term(8, 2);
+        feed(&mut term, "你e\u{301}".as_bytes());
+        let row = &term.grid()[Line(0)];
+        assert_eq!(cell_text(&row[Column(0)]), "你");
+        assert_eq!(cell_text(&row[Column(2)]), "e\u{301}");
+        assert_eq!(cell_text(&row[Column(3)]), " ");
     }
 
     #[test]

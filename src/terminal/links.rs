@@ -6,6 +6,8 @@
 //! server (`file://`) or starts a local program, neither of which a click in
 //! a remote terminal should open.
 
+use std::collections::HashMap;
+
 use alacritty_terminal::index::{Boundary, Point};
 use alacritty_terminal::term::Term;
 use alacritty_terminal::term::cell::Hyperlink;
@@ -24,8 +26,11 @@ pub fn url_search() -> RegexSearch {
 }
 
 pub fn is_web_link(uri: &str) -> bool {
-    let lower = uri.get(..8).unwrap_or(uri).to_ascii_lowercase();
-    lower.starts_with("http://") || lower.starts_with("https://")
+    uri.get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+        || uri
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
 }
 
 /// `text` without what ends a sentence rather than the address: a full
@@ -58,7 +63,7 @@ pub fn visible_links<T>(term: &Term<T>, regex: &mut RegexSearch) -> Vec<(Match, 
             // What was cut is ASCII punctuation, one cell a character.
             let cut = text[url.len()..].chars().count();
             let end = found.end().sub(term, Boundary::Grid, cut);
-            Some((*found.start()..=end, SharedString::from(url.to_string())))
+            Some((*found.start()..=end, SharedString::from(url)))
         })
         .collect()
 }
@@ -72,7 +77,7 @@ pub struct LinkMarker {
     next: usize,
     /// The link the found address `next` became, once a cell of it is marked.
     next_link: Option<usize>,
-    marked: Vec<(Hyperlink, usize)>,
+    marked: HashMap<Hyperlink, usize>,
     links: Vec<SharedString>,
 }
 
@@ -83,7 +88,7 @@ impl LinkMarker {
             found,
             next: 0,
             next_link: None,
-            marked: Vec::new(),
+            marked: HashMap::new(),
             links: Vec::new(),
         }
     }
@@ -92,12 +97,10 @@ impl LinkMarker {
     /// must come in reading order.
     pub fn mark(&mut self, point: Point, hyperlink: Option<Hyperlink>) -> Option<usize> {
         if let Some(hyperlink) = hyperlink.filter(|link| is_web_link(link.uri())) {
-            if let Some((_, link)) = self.marked.iter().find(|(seen, _)| *seen == hyperlink) {
-                return Some(*link);
-            }
-            let link = self.push(hyperlink.uri());
-            self.marked.push((hyperlink, link));
-            return Some(link);
+            return Some(*self.marked.entry(hyperlink).or_insert_with_key(|link| {
+                self.links.push(link.uri().into());
+                self.links.len() - 1
+            }));
         }
         while self
             .found
@@ -112,8 +115,8 @@ impl LinkMarker {
             return None;
         }
         if self.next_link.is_none() {
-            let url = url.clone();
-            self.next_link = Some(self.push(&url));
+            self.next_link = Some(self.links.len());
+            self.links.push(url.clone());
         }
         self.next_link
     }
@@ -121,11 +124,6 @@ impl LinkMarker {
     /// The addresses, by the numbers `mark` gave.
     pub fn into_links(self) -> Vec<SharedString> {
         self.links
-    }
-
-    fn push(&mut self, uri: &str) -> usize {
-        self.links.push(uri.to_string().into());
-        self.links.len() - 1
     }
 }
 
@@ -153,6 +151,19 @@ mod tests {
         assert_eq!(trim_url("https://a.b/c'"), Some("https://a.b/c"));
         assert_eq!(trim_url("https://."), None);
         assert_eq!(trim_url("http://"), None);
+    }
+
+    #[test]
+    fn marked_links_share_an_index_only_for_the_same_id_and_address() {
+        let mut marker = LinkMarker::new(Vec::new());
+        let mut mark = |id, uri: &str| {
+            marker.mark(Point::default(), Some(Hyperlink::new(Some(id), uri.into())))
+        };
+        assert_eq!(mark("a", "HTTP://例子"), Some(0));
+        assert_eq!(mark("b", "HTTP://例子"), Some(1));
+        assert_eq!(mark("a", "https://example.org"), Some(2));
+        assert_eq!(mark("a", "HTTP://例子"), Some(0));
+        assert_eq!(marker.into_links().len(), 3);
     }
 
     #[test]

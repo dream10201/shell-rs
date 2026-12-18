@@ -209,27 +209,35 @@ impl HighlightSet {
         self.enabled == enabled && self.rules == rules
     }
 
-    /// The rules that match, by their index.
-    fn active(&self) -> impl DoubleEndedIterator<Item = (usize, &HighlightRule, &Regex)> {
+    fn active(&self) -> impl DoubleEndedIterator<Item = (&HighlightRule, &Regex)> {
         self.rules
             .iter()
             .zip(&self.compiled)
-            .enumerate()
-            .filter_map(|(ix, (rule, compiled))| Some((ix, rule, compiled.as_ref()?)))
+            .filter_map(|(rule, compiled)| Some((rule, compiled.as_ref()?)))
+    }
+
+    // Earlier rules paint over later ones.
+    fn matches<'a>(
+        &'a self,
+        text: &'a str,
+    ) -> impl Iterator<Item = (Range<usize>, HighlightColor)> + 'a {
+        self.active().rev().flat_map(move |(rule, regex)| {
+            regex
+                .find_iter(text)
+                .filter(|found| !found.is_empty())
+                .map(move |found| (found.range(), rule.color))
+        })
     }
 
     /// The runs of `text` the rules color, in order, by byte range. Where
     /// rules overlap, the earlier one keeps its color.
     pub fn spans(&self, text: &str) -> Vec<(Range<usize>, HighlightColor)> {
-        if self.active().next().is_none() {
-            return Vec::new();
-        }
-        let mut colors = vec![None; text.len()];
-        // The last rule first, so an earlier one paints over it.
-        for (_, rule, regex) in self.active().rev() {
-            for found in regex.find_iter(text) {
-                colors[found.range()].fill(Some(rule.color));
+        let mut colors = Vec::new();
+        for (range, color) in self.matches(text) {
+            if colors.is_empty() {
+                colors.resize(text.len(), None);
             }
+            colors[range].fill(Some(color));
         }
         let mut spans: Vec<(Range<usize>, HighlightColor)> = Vec::new();
         for (offset, color) in colors.into_iter().enumerate() {
@@ -257,7 +265,7 @@ impl HighlightSet {
         if self.active().next().is_none() || term.mode().contains(TermMode::ALT_SCREEN) {
             return screen;
         }
-        screen.colors = vec![None; columns * rows];
+        let mut text = LineText::default();
         let top = Line(-(term.grid().display_offset() as i32));
         let bottom = Line(top.0 + rows as i32 - 1);
         // From where the line the top row is part of starts, so a match that
@@ -265,8 +273,11 @@ impl HighlightSet {
         let mut line = line_start(term, top);
         while line <= bottom {
             let end = line_end(term, line);
-            let text = LineText::read(term, line, end);
-            for (span, color) in self.spans(&text.text) {
+            text.read(term, line, end);
+            for (span, color) in self.matches(&text.text) {
+                if screen.colors.is_empty() {
+                    screen.colors.resize(columns * rows, None);
+                }
                 screen.mark(&text, span, color, top);
             }
             line = Line(end.0 + 1);
@@ -343,6 +354,7 @@ struct LineCell {
 }
 
 /// One logical line of the grid, the rows it wraps over joined, as text.
+#[derive(Default)]
 struct LineText {
     text: String,
     /// Each character's cell, in order.
@@ -353,9 +365,10 @@ impl LineText {
     /// The text of rows `first..=last`, without the blanks that pad the
     /// last one. A wide character's spacer is no character; a concealed one
     /// reads as a blank, so it does not match.
-    fn read<T>(term: &Term<T>, first: Line, last: Line) -> Self {
-        let mut text = String::new();
-        let mut cells = Vec::new();
+    fn read<T>(&mut self, term: &Term<T>, first: Line, last: Line) {
+        let Self { text, cells } = self;
+        text.clear();
+        cells.clear();
         for line in first.0..=last.0 {
             let row = &term.grid()[Line(line)];
             for column in 0..row.len() {
@@ -386,7 +399,6 @@ impl LineText {
         while cells.last().is_some_and(|cell| cell.offset >= end) {
             cells.pop();
         }
-        Self { text, cells }
     }
 }
 
@@ -578,6 +590,22 @@ mod tests {
         assert_eq!(
             set(vec![rule("错误", RED)]).spans("连接错误"),
             [(6..12, RED)]
+        );
+    }
+
+    #[test]
+    fn screen_matches_respect_rule_priority_and_do_not_leak_between_lines() {
+        let mut screen = Screen::new(22, 4);
+        screen.feed("OutOfMemoryError!\r\nOK\r\n");
+        assert_eq!(
+            screen.marks(vec![rule("Memory", BLUE), rule(r"\w+Error", RED)]),
+            runs(&[("OutOf", RED), ("Memory", BLUE), ("Error", RED)])
+        );
+        assert!(
+            set(vec![rule("^", BLUE), rule("missing", RED)])
+                .screen(&screen.term)
+                .colors
+                .is_empty()
         );
     }
 
