@@ -47,18 +47,14 @@ rewrite Cargo.toml '
     { print }
 '
 rewrite Cargo.lock '
-    /^name = / { ours = ($0 == "name = \"shellrs\"") }
+    /^name = / { ours = /^name = "shellrs"$/ }
     ours && /^version = / { print "version = \"" version "\""; ours = 0; next }
     { print }
 '
 git diff --quiet -- Cargo.toml && fail "Cargo.toml is already at $version"
 git diff --quiet -- Cargo.lock && fail "Cargo.lock has no shellrs package"
 
-case "$version" in
-    *-*) title="发布 $version 测试版" ;;
-    *) title="发布 $version 正式版" ;;
-esac
-git commit --quiet -m "$title" -- Cargo.toml Cargo.lock CHANGELOG.md CHANGELOG.zh.md
+git commit --quiet -m "Release $version" -- Cargo.toml Cargo.lock CHANGELOG.md CHANGELOG.zh.md
 git tag "v$version"
 git push --atomic origin main "v$version"
 echo "release: pushed v$version"
