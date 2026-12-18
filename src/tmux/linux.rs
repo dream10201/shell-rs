@@ -459,8 +459,8 @@ $3:0:1:my job:/home/alice
         assert_eq!(read.names(), ["test", "work"]);
 
         // No tmux.
-        std::fs::remove_file(bin.join("tmux")).unwrap();
-        let output = crate::testing::sh(script(&command()), Some(&path));
+        let missing = script(&command()).replace(super::TMUX_PATH, "PATH=/dev/null; ");
+        let output = crate::testing::sh(&missing, None);
         assert_eq!(String::from_utf8(output.stdout).unwrap(), "@@missing\n");
     }
 }

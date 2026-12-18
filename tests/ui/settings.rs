@@ -1,6 +1,7 @@
 //! 设置: the tab, 外观 and the title bar's theme switch.
 
 use crate::support::*;
+use shellrs::app::Shortcut;
 
 /// The app's list hover is in effect, not the theme's own (a 0.6 alpha):
 /// deepened, and dark halved to stay fainter than a selected row.
@@ -113,7 +114,7 @@ fn settings_open_from_the_host_list_as_one_tab(cx: &mut TestAppContext) {
         assert!(window.find("settings").visible());
         assert_eq!(window.find("settings").focused(), Some(true));
         // The platform close shortcut closes it like any other tab.
-        window.press("secondary-w", cx);
+        window.press(Shortcut::find("close-tab").unwrap().default_keys(), cx);
     })
     .unwrap();
     cx.run_until_parked();
