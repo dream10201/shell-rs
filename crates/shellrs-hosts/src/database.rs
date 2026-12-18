@@ -1242,23 +1242,23 @@ impl HostDatabase {
 
     /// Give each jump route among `hosts` its hops, in order.
     fn load_jumps(&self, hosts: &mut [Host]) -> rusqlite::Result<()> {
-        let index: HashMap<HostId, usize> = hosts
-            .iter()
-            .enumerate()
-            .map(|(ix, host)| (host.id, ix))
-            .collect();
-        let hops = self
+        let mut statement = self
             .connection
-            .prepare("SELECT host_id, jump_id FROM host_jumps ORDER BY host_id, position")?
-            .query_map([], |row| {
-                let host: i64 = row.get(0)?;
-                let jump: Option<i64> = row.get(1)?;
-                Ok((HostId(from_sql(host)), jump.map(|id| HostId(from_sql(id)))))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        for (host, hop) in hops {
-            if let Some(Route::Jump(hops)) = index.get(&host).map(|ix| &mut hosts[*ix].route) {
-                hops.push(hop);
+            .prepare("SELECT host_id, jump_id FROM host_jumps ORDER BY host_id, position")?;
+        let mut rows = statement.query([])?;
+        // Both queries are ordered by the host's SQLite id.
+        let mut hosts = hosts.iter_mut().peekable();
+        while let Some(row) = rows.next()? {
+            let id: i64 = row.get(0)?;
+            let jump: Option<i64> = row.get(1)?;
+            while hosts.peek().is_some_and(|host| to_sql(host.id.0) < id) {
+                hosts.next();
+            }
+            if let Some(host) = hosts.peek_mut()
+                && to_sql(host.id.0) == id
+                && let Route::Jump(hops) = &mut host.route
+            {
+                hops.push(jump.map(|id| HostId(from_sql(id))));
             }
         }
         Ok(())

@@ -1,6 +1,6 @@
 //! Pure functions that turn the host store into tree items.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::SharedString;
 use gpui_kit::component::tree::TreeItem;
@@ -9,19 +9,41 @@ use super::{GroupId, Host, HostGroup, HostId, HostNode};
 
 /// Case-insensitive match on name, host or user.
 pub fn matches_query(host: &Host, query: &str) -> bool {
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return true;
-    }
-    [&host.name, &host.address, &host.user]
-        .iter()
-        .any(|field| field.to_lowercase().contains(&query))
+    matches_host(host, &query.trim().to_lowercase())
 }
 
-/// Case-insensitive match on a group's name.
-fn group_matches_query(group: &HostGroup, query: &str) -> bool {
-    let query = query.trim().to_lowercase();
-    !query.is_empty() && group.name.to_lowercase().contains(&query)
+fn matches_host(host: &Host, query: &str) -> bool {
+    query.is_empty()
+        || [&host.name, &host.address, &host.user]
+            .iter()
+            .any(|field| field.to_lowercase().contains(query))
+}
+
+#[derive(Default)]
+struct Children<'a> {
+    groups: Vec<&'a HostGroup>,
+    hosts: Vec<&'a Host>,
+}
+
+type Tree<'a> = HashMap<Option<GroupId>, Children<'a>>;
+
+fn by_parent<'a>(groups: &'a [HostGroup], hosts: &'a [Host]) -> Tree<'a> {
+    let mut tree = Tree::new();
+    for group in groups {
+        tree.entry(group.parent).or_default().groups.push(group);
+    }
+    for host in hosts {
+        tree.entry(host.group).or_default().hosts.push(host);
+    }
+    for children in tree.values_mut() {
+        children
+            .groups
+            .sort_unstable_by_key(|group| (group.sort_order, group.id));
+        children
+            .hosts
+            .sort_unstable_by_key(|host| (host.sort_order, host.id));
+    }
+    tree
 }
 
 /// Build the nested tree. Each level lists its subgroups first, then the
@@ -36,97 +58,77 @@ pub fn host_tree_items(
     query: &str,
     expanded: &HashSet<GroupId>,
 ) -> Vec<TreeItem> {
-    let filtering = !query.trim().is_empty();
-    let level = Level {
-        groups,
-        hosts,
-        query,
-        filtering,
+    let query = query.trim().to_lowercase();
+    items_under(
+        &mut by_parent(groups, hosts),
+        None,
+        &query,
+        !query.is_empty(),
         expanded,
-    };
-    items_under(&level, None, 0, false)
+    )
 }
 
-/// The first host the query itself matches, in the order the tree lists
-/// them: what Enter in the search field connects. A host shown only because
-/// its group matched does not count.
-pub fn first_matching_host(groups: &[HostGroup], hosts: &[Host], query: &str) -> Option<HostId> {
-    fn first(items: &[TreeItem], hosts: &[Host], query: &str) -> Option<HostId> {
-        items.iter().find_map(|item| {
-            match HostNode::parse(&item.id)? {
-                HostNode::Host(id) => hosts
-                    .iter()
-                    .find(|host| host.id == id)
-                    .filter(|host| matches_query(host, query))
-                    .map(|host| host.id),
-                HostNode::Group(_) => None,
-            }
-            .or_else(|| first(&item.children, hosts, query))
-        })
-    }
-    let items = host_tree_items(groups, hosts, query, &HashSet::new());
-    first(&items, hosts, query)
-}
-
-/// What every level of the tree is built from.
-struct Level<'a> {
-    groups: &'a [HostGroup],
-    hosts: &'a [Host],
-    query: &'a str,
-    filtering: bool,
-    expanded: &'a HashSet<GroupId>,
-}
-
-/// The groups directly under `parent`, in display order. `None` asks for the
-/// top-level groups.
-fn child_groups(groups: &[HostGroup], parent: Option<GroupId>) -> Vec<&HostGroup> {
-    let mut children: Vec<_> = groups
-        .iter()
-        .filter(|group| group.parent == parent)
-        .collect();
-    children.sort_by_key(|group| (group.sort_order, group.id));
-    children
-}
-
-/// The items under `parent`. `everything`: a group above matched the query,
-/// so all of it is listed.
 fn items_under(
-    level: &Level,
+    tree: &mut Tree<'_>,
     parent: Option<GroupId>,
-    depth: usize,
-    everything: bool,
+    query: &str,
+    filtering: bool,
+    expanded: &HashSet<GroupId>,
 ) -> Vec<TreeItem> {
-    // Nesting cannot run deeper than the number of groups unless the data has
-    // a cycle, which the store refuses to create. Stop rather than recurse
-    // forever if a hand-edited database ever produces one.
-    if depth > level.groups.len() {
+    let Some(children) = tree.remove(&parent) else {
         return Vec::new();
-    }
-    let mut items: Vec<TreeItem> = Vec::new();
-    for group in child_groups(level.groups, parent) {
-        let matched = everything || group_matches_query(group, level.query);
-        let children = items_under(level, Some(group.id), depth + 1, matched);
-        if level.filtering && !matched && children.is_empty() {
+    };
+    let mut items = Vec::new();
+    for group in children.groups {
+        let matched = query.is_empty() || group.name.to_lowercase().contains(query);
+        let nested = items_under(
+            tree,
+            Some(group.id),
+            if matched { "" } else { query },
+            filtering,
+            expanded,
+        );
+        if !matched && nested.is_empty() {
             continue;
         }
         items.push(
             TreeItem::new(HostNode::Group(group.id).id(), group.name.clone())
-                .expanded(level.filtering || level.expanded.contains(&group.id))
-                .children(children),
+                .expanded(filtering || expanded.contains(&group.id))
+                .children(nested),
         );
     }
-    let mut child_hosts: Vec<_> = level
-        .hosts
-        .iter()
-        .filter(|s| s.group == parent && (everything || matches_query(s, level.query)))
-        .collect();
-    child_hosts.sort_by_key(|host| (host.sort_order, host.id));
     items.extend(
-        child_hosts
+        children
+            .hosts
             .into_iter()
+            .filter(|host| matches_host(host, query))
             .map(|host| TreeItem::new(HostNode::Host(host.id).id(), host.name.clone())),
     );
     items
+}
+
+/// Enter connects the first matching host, excluding hosts shown only
+/// because their group matched.
+pub fn first_matching_host(groups: &[HostGroup], hosts: &[Host], query: &str) -> Option<HostId> {
+    fn first(tree: &mut Tree<'_>, parent: Option<GroupId>, query: &str) -> Option<HostId> {
+        let children = tree.remove(&parent)?;
+        children
+            .groups
+            .into_iter()
+            .find_map(|group| first(tree, Some(group.id), query))
+            .or_else(|| {
+                children
+                    .hosts
+                    .into_iter()
+                    .find(|host| matches_host(host, query))
+                    .map(|host| host.id)
+            })
+    }
+    first(
+        &mut by_parent(groups, hosts),
+        None,
+        &query.trim().to_lowercase(),
+    )
 }
 
 /// Groups flattened depth first, each labelled by its full path (e.g.
@@ -134,23 +136,29 @@ fn items_under(
 /// skipped along with everything below it, which is how the rename dialog
 /// keeps a group from being moved into its own subtree.
 pub fn group_options(groups: &[HostGroup], excluded: &[GroupId]) -> Vec<(GroupId, SharedString)> {
-    let mut options = Vec::new();
-    collect_group_options(groups, None, "", 0, excluded, &mut options);
+    let mut options = Vec::with_capacity(groups.len());
+    let excluded = excluded.iter().copied().collect();
+    collect_group_options(
+        &mut by_parent(groups, &[]),
+        None,
+        "",
+        &excluded,
+        &mut options,
+    );
     options
 }
 
 fn collect_group_options(
-    groups: &[HostGroup],
+    tree: &mut Tree<'_>,
     parent: Option<GroupId>,
     prefix: &str,
-    depth: usize,
-    excluded: &[GroupId],
+    excluded: &HashSet<GroupId>,
     options: &mut Vec<(GroupId, SharedString)>,
 ) {
-    if depth > groups.len() {
+    let Some(children) = tree.remove(&parent) else {
         return;
-    }
-    for group in child_groups(groups, parent) {
+    };
+    for group in children.groups {
         if excluded.contains(&group.id) {
             continue;
         }
@@ -159,8 +167,9 @@ fn collect_group_options(
         } else {
             format!("{prefix} / {}", group.name)
         };
-        options.push((group.id, path.as_str().into()));
-        collect_group_options(groups, Some(group.id), &path, depth + 1, excluded, options);
+        let path = SharedString::from(path);
+        options.push((group.id, path.clone()));
+        collect_group_options(tree, Some(group.id), &path, excluded, options);
     }
 }
 
@@ -305,6 +314,7 @@ mod tests {
         assert_eq!(labels(&items), ["生产"]);
         assert!(items[0].is_expanded());
         assert_eq!(labels(&items[0].children), ["数据库", "web-01"]);
+        assert!(items[0].children[0].is_expanded());
         assert_eq!(labels(&items[0].children[0].children), ["db-01"]);
 
         // A subgroup: its ancestors for the way there, but not their hosts.
@@ -321,6 +331,14 @@ mod tests {
         // In the tree, 数据库's db-01 comes before 生产's own web-01.
         assert_eq!(
             first_matching_host(store.groups(), store.hosts(), "-01"),
+            Some(id("db-01"))
+        );
+        assert_eq!(
+            first_matching_host(store.groups(), store.hosts(), "  Db-01  "),
+            Some(id("db-01"))
+        );
+        assert_eq!(
+            first_matching_host(store.groups(), store.hosts(), "   "),
             Some(id("db-01"))
         );
         // Hosts listed only because their group matched are not chosen.

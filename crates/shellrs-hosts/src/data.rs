@@ -800,25 +800,40 @@ impl HostData {
     /// Every group below `id`, at any depth. Shared by the cascading delete
     /// and by the check that keeps a group from being moved into itself.
     pub fn descendant_groups(&self, id: GroupId) -> Vec<GroupId> {
+        let mut children = HashMap::<_, Vec<_>>::new();
+        for group in &self.groups {
+            if let Some(parent) = group.parent
+                && group.id != id
+            {
+                children.entry(parent).or_default().push(group.id);
+            }
+        }
         let mut found = Vec::new();
         let mut frontier = vec![id];
         while let Some(current) = frontier.pop() {
-            for child in self.groups.iter().filter(|g| g.parent == Some(current)) {
-                found.push(child.id);
-                frontier.push(child.id);
+            if let Some(next) = children.remove(&current) {
+                frontier.extend_from_slice(&next);
+                found.extend(next);
             }
         }
         found
     }
 
-    /// Every host inside `id` or any group below it. What deleting the
-    /// group takes with it.
+    fn subtree(&self, id: GroupId) -> HashSet<GroupId> {
+        let mut groups: HashSet<_> = self.descendant_groups(id).into_iter().collect();
+        groups.insert(id);
+        groups
+    }
+
+    /// Every host inside `id` or any group below it.
     pub fn hosts_under(&self, id: GroupId) -> Vec<HostId> {
-        let mut doomed = self.descendant_groups(id);
-        doomed.push(id);
+        self.hosts_in(&self.subtree(id))
+    }
+
+    fn hosts_in(&self, groups: &HashSet<GroupId>) -> Vec<HostId> {
         self.hosts
             .iter()
-            .filter(|host| host.group.is_some_and(|group| doomed.contains(&group)))
+            .filter(|host| host.group.is_some_and(|id| groups.contains(&id)))
             .map(|host| host.id)
             .collect()
     }
@@ -1032,47 +1047,54 @@ impl HostData {
     /// their jump hosts, empty, and are not reconnected: deleting a host does
     /// not drop a working connection behind it.
     pub fn remove(&mut self, id: HostId) -> bool {
-        let connection = self.connection(id);
-        let emptied = self.jumping_through(&[id]);
-        let removed = self.remove_unnotified(id);
-        if removed {
-            self.persist(Change::DeleteHost, |db| db.remove_host(id));
-            self.write_hops_emptied(&emptied);
-            if let Some(connection) = connection {
-                self.forget_passwords_of(&connection);
-            }
-            self.changed();
-        }
-        removed
+        let Some(host) = self.saved_host(id) else {
+            return false;
+        };
+        let connection = self.connection_of(host);
+        let edits = self.remove_hosts(|host| host == id);
+        self.persist(Change::DeleteHost, |db| db.remove_host(id));
+        self.write_hops_emptied(&edits);
+        self.forget_passwords_of(&connection);
+        self.changed();
+        true
     }
 
     pub fn remove_unnotified(&mut self, id: HostId) -> bool {
         let before = self.hosts.len();
-        self.hosts.retain(|s| s.id != id);
+        self.remove_hosts(|host| host == id);
+        before != self.hosts.len()
+    }
+
+    fn remove_hosts(&mut self, removed: impl Fn(HostId) -> bool) -> Vec<(HostId, u64)> {
+        let before = self.hosts.len();
+        self.hosts.retain(|host| !removed(host.id));
+        let mut edits = Vec::new();
         if self.hosts.len() == before {
-            return false;
+            return edits;
         }
-        // As the database's `ON DELETE SET NULL` does, which is an edit of
-        // those hosts on the user's behalf (`write_hops_emptied`).
+        self.sync_revision += (before - self.hosts.len()) as u64;
         for host in &mut self.hosts {
-            if let Route::Jump(hops) = &mut host.route
-                && hops.contains(&Some(id))
-            {
-                for hop in hops.iter_mut().filter(|hop| **hop == Some(id)) {
-                    *hop = None;
+            if let Route::Jump(hops) = &mut host.route {
+                let mut changed = false;
+                for hop in hops {
+                    if hop.is_some_and(&removed) {
+                        *hop = None;
+                        changed = true;
+                    }
                 }
-                host.edited_ms = edited_after(host.edited_ms);
+                if changed {
+                    host.edited_ms = edited_after(host.edited_ms);
+                    edits.push((host.id, host.edited_ms));
+                }
             }
         }
-        self.sync_revision += 1;
-        self.recent.retain(|recent| *recent != id);
-        // The database drops both through `ON DELETE CASCADE`.
-        self.bookmarks.retain(|(host, _), _| *host != id);
-        self.bookmark_meta.retain(|(host, _, _), _| *host != id);
-        self.forwards.retain(|rule| rule.host != id);
+        self.recent.retain(|id| !removed(*id));
+        self.bookmarks.retain(|(host, _), _| !removed(*host));
+        self.bookmark_meta.retain(|(host, _, _), _| !removed(*host));
+        self.forwards.retain(|rule| !removed(rule.host));
         self.snippets
-            .retain(|snippet| snippet.scope != SnippetScope::Host(id));
-        true
+            .retain(|snippet| !matches!(snippet.scope, SnippetScope::Host(id) if removed(id)));
+        edits
     }
 
     /// Copy a host as `name` (the app's `<name> 副本`), placed right after
@@ -1545,6 +1567,7 @@ impl HostData {
     /// How many hosts other than `ids` go through one of them as a jump
     /// host: what deleting `ids` leaves without a way through.
     pub fn jump_users(&self, ids: &[HostId]) -> usize {
+        let ids: HashSet<_> = ids.iter().copied().collect();
         self.hosts
             .iter()
             .filter(|host| {
@@ -1553,27 +1576,9 @@ impl HostData {
             .count()
     }
 
-    /// The hosts other than `ids` that go through one of them.
-    fn jumping_through(&self, ids: &[HostId]) -> Vec<HostId> {
-        self.hosts
-            .iter()
-            .filter(|host| {
-                !ids.contains(&host.id) && host.route.jump_hosts().any(|hop| ids.contains(&hop))
-            })
-            .map(|host| host.id)
-            .collect()
-    }
-
-    /// Record when `hosts` lost a hop to a deleted host: the database
-    /// empties the hop itself (`ON DELETE SET NULL`).
-    fn write_hops_emptied(&self, hosts: &[HostId]) {
-        let edits: Vec<(HostId, u64)> = hosts
-            .iter()
-            .filter_map(|id| self.saved_host(*id))
-            .map(|host| (host.id, host.edited_ms))
-            .collect();
+    fn write_hops_emptied(&self, edits: &[(HostId, u64)]) {
         if !edits.is_empty() {
-            self.persist(Change::SaveHost, |db| db.set_hosts_edited(&edits));
+            self.persist(Change::SaveHost, |db| db.set_hosts_edited(edits));
         }
     }
 
@@ -1951,14 +1956,22 @@ impl HostData {
         if self.group(id).is_none() {
             return Vec::new();
         }
-        let passwords = self.passwords_of(&self.hosts_under(id));
-        let emptied = self.jumping_through(&self.hosts_under(id));
-        let removed = self.remove_group_unnotified(id);
-        // One delete mirrors the whole subtree: both foreign keys cascade.
+        let groups = self.subtree(id);
+        let removed = self.hosts_in(&groups);
+        let mut passwords = self.passwords_of(&removed);
+        let edits = self.remove_subtree(&groups, &removed);
         self.persist(Change::DeleteGroup, |db| db.remove_group(id));
-        self.write_hops_emptied(&emptied);
-        for password in passwords {
-            self.forget_password(password);
+        self.write_hops_emptied(&edits);
+        for host in &self.hosts {
+            if passwords.is_empty() {
+                break;
+            }
+            for entry in self.connection_of(host).password_entries() {
+                passwords.remove(&entry);
+            }
+        }
+        for secret in passwords {
+            self.save_secret(secret, None);
         }
         self.changed();
         removed
@@ -1968,20 +1981,24 @@ impl HostData {
         if self.group(id).is_none() {
             return Vec::new();
         }
-        let removed = self.hosts_under(id);
-        let mut doomed = self.descendant_groups(id);
-        doomed.push(id);
-        self.groups.retain(|group| !doomed.contains(&group.id));
-        self.sync_revision += 1;
-        // As the database's `ON DELETE CASCADE` does.
-        self.snippets.retain(|snippet| match snippet.scope {
-            SnippetScope::Group(group) => !doomed.contains(&group),
-            _ => true,
-        });
-        for host in &removed {
-            self.remove_unnotified(*host);
-        }
+        let groups = self.subtree(id);
+        let removed = self.hosts_in(&groups);
+        self.remove_subtree(&groups, &removed);
         removed
+    }
+
+    fn remove_subtree(
+        &mut self,
+        groups: &HashSet<GroupId>,
+        removed: &[HostId],
+    ) -> Vec<(HostId, u64)> {
+        self.groups.retain(|group| !groups.contains(&group.id));
+        self.sync_revision += 1;
+        self.snippets.retain(
+            |snippet| !matches!(snippet.scope, SnippetScope::Group(id) if groups.contains(&id)),
+        );
+        let removed: HashSet<_> = removed.iter().copied().collect();
+        self.remove_hosts(|id| removed.contains(&id))
     }
 
     /// A terminal or SFTP tab of the host connected: a saved host goes to
@@ -2228,16 +2245,14 @@ impl HostData {
 
     /// The distinct password entries these hosts log in with, their
     /// proxies' included.
-    fn passwords_of(&self, ids: &[HostId]) -> Vec<SecretRef> {
-        let mut passwords: Vec<SecretRef> = Vec::new();
-        for connection in ids.iter().filter_map(|id| self.connection(*id)) {
-            for secret in connection.password_entries() {
-                if !passwords.contains(&secret) {
-                    passwords.push(secret);
-                }
-            }
-        }
-        passwords
+    fn passwords_of(&self, ids: &[HostId]) -> HashSet<SecretRef> {
+        let ids: HashSet<_> = ids.iter().copied().collect();
+        self.hosts
+            .iter()
+            .filter(|host| ids.contains(&host.id))
+            .flat_map(|host| self.connection_of(host).password_entries())
+            .filter(|secret| matches!(secret, SecretRef::Password { .. } | SecretRef::Proxy { .. }))
+            .collect()
     }
 
     /// Forget the endpoint and proxy passwords `connection` used, those that
@@ -2702,7 +2717,10 @@ mod tests {
         typing.user = "admin".into();
         let switch = store.insert_unnotified(typing.clone());
         let entry = SecretRef::password("admin", "10.0.0.5", 23);
-        assert_eq!(store.passwords_of(&[switch]), std::slice::from_ref(&entry));
+        assert_eq!(
+            store.passwords_of(&[switch]),
+            HashSet::from([entry.clone()])
+        );
         assert!(store.password_in_use(&entry));
         let HostConnection::Telnet(login) = store.connection(switch).unwrap() else {
             panic!("a Telnet host connects over Telnet");
@@ -3663,6 +3681,47 @@ mod tests {
 
         assert_eq!(store.group_path(replicas), "生产 / 数据库 / 只读副本");
         assert_eq!(store.group_path(staging), "测试");
+    }
+
+    #[test]
+    fn a_malformed_group_cycle_stops_at_the_start() {
+        let mut store = HostData::empty();
+        let a = store.insert_group_unnotified(GroupDraft::new("a", None));
+        let b = store.insert_group_unnotified(GroupDraft::new("b", Some(a)));
+        store.groups[0].parent = Some(b);
+        assert_eq!(store.descendant_groups(a), [b]);
+        assert_eq!(store.descendant_groups(b), [a]);
+    }
+
+    #[test]
+    fn deleting_a_subtree_clears_multiple_hops_but_keeps_shared_passwords() {
+        let mut store = HostData::load(HostDatabase::in_memory().unwrap()).unwrap();
+        let parent = store.insert_group(GroupDraft::new("edge", None));
+        let child = store.insert_group(GroupDraft::new("child", Some(parent)));
+        let a = store.insert(draft("jump1", Some(parent)));
+        let b = store.insert(HostDraft::new(
+            "jump2",
+            "10.0.0.2",
+            22,
+            "root",
+            AuthKind::Password,
+            Some(child),
+        ));
+        let kept = store.insert(draft("outside", None).with_route(jump_through(&[a, b])));
+        let before = store.host(kept).unwrap().edited_ms;
+
+        assert_eq!(store.remove_group(parent), [a, b]);
+        let jobs = store.take_secret_jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].secret, SecretRef::password("root", "10.0.0.2", 22));
+        let host = store.host(kept).unwrap();
+        assert!(host.edited_ms > before);
+        assert_eq!(host.route, Route::Jump(vec![None, None]));
+        let saved = store.database.as_ref().unwrap().load().unwrap();
+        assert_eq!(saved.hosts.len(), 1);
+        assert_eq!(saved.hosts[0].route, host.route);
+        assert_eq!(saved.hosts[0].edited_ms, host.edited_ms);
+        assert!(saved.groups.is_empty());
     }
 
     #[test]

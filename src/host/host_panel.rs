@@ -52,6 +52,7 @@ pub struct HostPanel {
     /// revealed without the dialog having to report back to the panel.
     known_groups: HashSet<GroupId>,
     seen_hosts: HashSet<HostId>,
+    rows: Rc<HostRows>,
     /// The row selected when the store let go of its data under the app's
     /// lock, to select again once it is back.
     selected_before_unload: Option<SharedString>,
@@ -132,6 +133,7 @@ impl HostPanel {
         ];
 
         Self {
+            rows: Rc::new(HostRows::new(store.read(cx))),
             store,
             tree_state,
             search,
@@ -154,6 +156,7 @@ impl HostPanel {
         // Unloaded under the app's lock: nothing was made or deleted, and
         // the rows drawn last are let go of too.
         if self.store.read(cx).is_unloaded() {
+            self.rows = Rc::default();
             if let Some(selected) = self.tree_state.read(cx).selected_item() {
                 self.selected_before_unload = Some(selected.id.clone());
             }
@@ -161,6 +164,7 @@ impl HostPanel {
                 .update(cx, |state, cx| state.set_items(Vec::new(), cx));
             return;
         }
+        self.rows = Rc::new(HostRows::new(self.store.read(cx)));
         let created = self.take_created_node(cx);
         self.rebuild_tree(cx);
         if let Some(id) = self.selected_before_unload.take() {
@@ -170,7 +174,7 @@ impl HostPanel {
             });
         }
         if let Some(node) = created {
-            self.select_node(node, cx);
+            self.select_row(node, cx);
         }
     }
 
@@ -241,6 +245,10 @@ impl HostPanel {
     /// just created.
     pub fn select_node(&mut self, node: HostNode, cx: &mut Context<Self>) {
         self.rebuild_tree(cx);
+        self.select_row(node, cx);
+    }
+
+    fn select_row(&mut self, node: HostNode, cx: &mut Context<Self>) {
         let row_id = node.id();
         self.tree_state.update(cx, |state, cx| {
             state.reveal_item(&row_id, ScrollStrategy::Center, cx);
@@ -393,46 +401,7 @@ impl Panel for HostPanel {
 
 impl Render for HostPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Plain snapshots for the row renderer: render callbacks must not
-        // read entities.
-        let host_marks: Rc<HashMap<HostId, MarkOf>> = Rc::new(
-            self.store
-                .read(cx)
-                .hosts()
-                .iter()
-                .map(|host| {
-                    let mark = MarkOf {
-                        os: host.os,
-                        protocol: host.kind(),
-                        address: host.address.clone(),
-                    };
-                    (host.id, mark)
-                })
-                .collect(),
-        );
-        let tooltips: Rc<HashMap<HostId, RowTooltip>> = Rc::new(
-            self.store
-                .read(cx)
-                .hosts()
-                .iter()
-                .map(|host| {
-                    let tooltip = RowTooltip::new(host.endpoint()).note(host.notes.clone());
-                    (host.id, tooltip)
-                })
-                .collect(),
-        );
-        let group_parents: Rc<HashMap<GroupId, Option<GroupId>>> = Rc::new(
-            self.store
-                .read(cx)
-                .groups()
-                .iter()
-                .map(|group| (group.id, group.parent))
-                .collect(),
-        );
-        let group_counts = Rc::new(group_host_counts(
-            self.store.read(cx).hosts(),
-            &group_parents,
-        ));
+        let rows = self.rows.clone();
         let clicked_row = self.right_clicked.clone();
         let clicked_blank = self.right_clicked.clone();
         let clicked_menu = self.right_clicked.clone();
@@ -440,14 +409,12 @@ impl Render for HostPanel {
         let drop_target_for_root = self.drop_target.clone();
         let drop_target_for_move = self.drop_target.clone();
         let can_reorder = self.query.trim().is_empty();
-        let row_interactions = Rc::new(RowInteractions {
-            group_parents,
+        let row_interactions = RowInteractions {
             right_clicked: clicked_row,
             drop_target,
             can_reorder,
-            tooltips,
             row_tooltips: self.row_tooltips.clone(),
-        });
+        };
         let tree_scroll = self.tree_state.read(cx).scroll_handle().clone();
 
         v_flex()
@@ -485,16 +452,9 @@ impl Render for HostPanel {
                                             Some(right_clicked) => node == Some(right_clicked),
                                             None => state.is_selected(),
                                         };
-                                        render_row(
-                                            entry,
-                                            selected,
-                                            &group_counts,
-                                            &host_marks,
-                                            &row_interactions,
-                                            cx,
-                                        )
-                                        .disabled(entry.is_disabled())
-                                        .into_any_element()
+                                        render_row(entry, selected, &rows, &row_interactions, cx)
+                                            .disabled(entry.is_disabled())
+                                            .into_any_element()
                                     })
                                     .list_style(
                                         StyleRefinement::default().flex_grow_1().size_full(),
@@ -559,13 +519,48 @@ fn plain_mark(icon: Icon, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+#[derive(Default)]
+struct HostRows {
+    hosts: HashMap<HostId, HostRow>,
+    parents: Rc<HashMap<GroupId, Option<GroupId>>>,
+    counts: HashMap<GroupId, usize>,
+}
+
+impl HostRows {
+    fn new(store: &HostStore) -> Self {
+        let hosts = store
+            .hosts()
+            .iter()
+            .map(|host| {
+                (
+                    host.id,
+                    HostRow {
+                        os: host.os,
+                        protocol: host.kind(),
+                        address: host.address.clone(),
+                        tooltip: RowTooltip::new(host.endpoint()).note(host.notes.clone()),
+                    },
+                )
+            })
+            .collect();
+        let parents = store
+            .groups()
+            .iter()
+            .map(|group| (group.id, group.parent))
+            .collect();
+        let counts = group_host_counts(store.hosts(), &parents);
+        Self {
+            hosts,
+            parents: Rc::new(parents),
+            counts,
+        }
+    }
+}
+
 struct RowInteractions {
-    group_parents: Rc<HashMap<GroupId, Option<GroupId>>>,
     right_clicked: Rc<Cell<Option<HostNode>>>,
     drop_target: Rc<Cell<Option<(HostNode, NodeDrop)>>>,
     can_reorder: bool,
-    /// What every host's row tooltip says.
-    tooltips: Rc<HashMap<HostId, RowTooltip>>,
     row_tooltips: RowTooltips<HostId>,
 }
 
@@ -586,8 +581,8 @@ fn group_host_counts(
     counts
 }
 
-/// What a host row's mark is drawn from, taken in `render`.
-struct MarkOf {
+struct HostRow {
+    tooltip: RowTooltip,
     os: Option<HostOs>,
     protocol: ProtocolKind,
     address: SharedString,
@@ -596,21 +591,21 @@ struct MarkOf {
 fn render_row(
     entry: &TreeEntry,
     selected: bool,
-    group_counts: &HashMap<GroupId, usize>,
-    host_marks: &HashMap<HostId, MarkOf>,
+    rows: &HostRows,
     interactions: &RowInteractions,
     cx: &mut App,
 ) -> ListItem {
     let RowInteractions {
-        group_parents,
         right_clicked,
         drop_target,
         can_reorder,
-        tooltips,
         row_tooltips,
     } = interactions;
     let item = entry.item();
     let node = HostNode::parse(&item.id);
+    let host = node
+        .and_then(HostNode::host_id)
+        .and_then(|id| rows.hosts.get(&id));
     let (mark, row_id): (AnyElement, ElementId) = match node {
         Some(HostNode::Group(id)) => (
             plain_mark(
@@ -624,16 +619,13 @@ fn render_row(
             ("group-row", id.0).into(),
         ),
         Some(HostNode::Host(id)) => (
-            {
-                let mark = host_marks.get(&id);
-                HostMark::new(
-                    ("host-os", id.0),
-                    item.label.clone(),
-                    mark.map(|mark| mark.address.clone()).unwrap_or_default(),
-                    mark.and_then(|mark| mark.os),
-                )
-                .protocol(mark.map(|mark| mark.protocol).unwrap_or_default())
-            }
+            HostMark::new(
+                ("host-os", id.0),
+                item.label.clone(),
+                host.map(|row| row.address.clone()).unwrap_or_default(),
+                host.and_then(|row| row.os),
+            )
+            .protocol(host.map(|row| row.protocol).unwrap_or_default())
             .small()
             .without_tooltip()
             .into_any_element(),
@@ -658,7 +650,7 @@ fn render_row(
         .pl(rems(0.75 + entry.depth() as f32))
         .child(h_flex().gap_2().child(mark).child(item.label.clone()))
         .when_some(node.and_then(HostNode::group_id), |row, id| {
-            let count = group_counts.get(&id).copied().unwrap_or(0);
+            let count = rows.counts.get(&id).copied().unwrap_or(0);
             row.suffix(move |_, cx| {
                 div()
                     .id(("group-count", id.0))
@@ -679,7 +671,7 @@ fn render_row(
         })
         .when_some(host_id, |row, id| {
             row_tooltips
-                .row(id, tooltips.get(&id).cloned().unwrap_or_default())
+                .row(id, host.map(|row| row.tooltip.clone()).unwrap_or_default())
                 .attach(row)
         })
         .when_some(node, |row, node| {
@@ -693,7 +685,7 @@ fn render_row(
                 let drop_target_for_move = drop_target.clone();
                 let drop_target_for_style = drop_target.clone();
                 let drop_target_for_drop = drop_target.clone();
-                let parents_for_move = group_parents.clone();
+                let parents_for_move = rows.parents.clone();
                 let label = item.label.clone();
                 row.on_drag(DraggedHostNode { node, label }, |drag, _, _, cx| {
                     cx.new(|_| drag.clone())
