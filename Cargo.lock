@@ -8000,7 +8000,7 @@ dependencies = [
 
 [[package]]
 name = "shellrs"
-version = "1.0.16"
+version = "1.0.17"
 dependencies = [
  "alacritty_terminal",
  "anyhow",

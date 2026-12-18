@@ -4,6 +4,21 @@
 
 One section per version, titled `## [version]`, optionally followed by a date. Each section is written in English here and in Chinese in [CHANGELOG.zh.md](CHANGELOG.zh.md), in the same change. The release workflow (`.github/workflows/release.yml`) takes the section with the tag’s version, as it is, for the GitHub release. ShellRS’s update dialog opens the changelog on GitHub with What’s new: CHANGELOG.zh.md for the Chinese interface, this file for the others. Written in Markdown, for users.
 
+## [1.0.17]
+
+### Improved
+
+- Large host lists open and filter faster. Deleting a group with many hosts takes less work.
+- Terminal rendering uses less temporary memory, especially for long lines, links and keyword highlighting.
+- Sync copies fewer records in memory. Saving an unchanged password no longer rewrites the encrypted secrets file.
+- File transfers respond to cancellation even while waiting for the host. Folder downloads now stop if the directory listing exceeds 32 MiB. Individual file sizes are unaffected.
+
+### Fixed
+
+- Concurrent transfers to the same destination use separate temporary files. Cancelling a download at the last chunk preserves the original file.
+- Folder downloads reject unsafe names and existing directory symlinks. Remote paths starting with a hyphen now work.
+- ShellRS reports errors when preparing the host database for an automatic save.
+
 ## [1.0.16]
 
 ### Improved
