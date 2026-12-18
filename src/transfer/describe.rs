@@ -49,6 +49,9 @@ pub fn describe_transfer_error(error: &anyhow::Error) -> String {
         }
         TransferFailure::NotFound(path) => t!("transfer.error.not_found", path = path),
         TransferFailure::Unexpected => t!("transfer.error.unexpected"),
+        TransferFailure::ListingTooLarge(limit) => {
+            t!("transfer.error.listing_too_large", limit = limit)
+        }
         TransferFailure::UnsafeName(name) => t!("transfer.error.unsafe_name", name = name),
         TransferFailure::UnsendableName(path) => {
             t!("transfer.error.unsendable_name", path = path.display())

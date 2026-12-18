@@ -103,6 +103,9 @@ transfer.error.not_found:
 transfer.error.unexpected:
   zh-CN: 看不懂主机的回答。文件传输需要主机上有 POSIX sh 和 cat、wc、find 等命令。
   en: The host’s answer wasn’t understood. File transfer needs a POSIX sh with cat, wc and find on the host.
+transfer.error.listing_too_large:
+  zh-CN: 远程目录清单超过 %{limit} MiB。请分批下载子文件夹。
+  en: The remote directory listing exceeds %{limit} MiB. Download the subfolders separately.
 transfer.error.unsafe_name:
   zh-CN: 主机上的名称 %{name} 不安全，已停止
   en: The name %{name} on the host isn’t safe, so the transfer stopped
