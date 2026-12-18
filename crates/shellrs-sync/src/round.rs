@@ -42,6 +42,7 @@
 //! keeps. So a keychain is read for what the user just changed only, not
 //! for every password at every round.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use sha2::{Digest as _, Sha256};
@@ -213,10 +214,10 @@ pub fn pull(
 
     // Everything this device knew, its secrets unsealed. Secrets that do
     // not open come back from the other devices and the app.
-    let mut known = state.records.clone();
+    let mut set = state.records.clone();
     let mut app_had_before = state.app_had.clone();
     let mut edited_seen = state.edited_seen.clone();
-    let mut known_secrets = None;
+    let mut known_secrets = RecordSet::new();
     let mut secrets_lost = false;
     let mut reader = Reader {
         store,
@@ -227,8 +228,8 @@ pub fn pull(
     if let Some(sealed) = &state.secrets {
         match reader.open_secrets(sealed)? {
             Some(secrets) => {
-                known.extend(secrets.clone());
-                known_secrets = Some(secrets);
+                set.extend(secrets.clone());
+                known_secrets = secrets;
             }
             None => {
                 secrets_lost = true;
@@ -238,7 +239,7 @@ pub fn pull(
             }
         }
     }
-    let mut set = known.clone();
+    let previous = || state.records.values().chain(known_secrets.values());
 
     // What the app could not read stays as it was: its secrets when it did
     // not read them, and whatever it lists as unreadable.
@@ -248,7 +249,7 @@ pub fn pull(
     let mut lost = BTreeSet::new();
     for unchanged in &local.unchanged {
         let kept = (edited_seen.get(&unchanged.key) == Some(&unchanged.edited_ms))
-            .then(|| known.get(&unchanged.key))
+            .then(|| set.get(&unchanged.key))
             .flatten()
             .and_then(RawRecord::live)
             .and_then(|fields| wire::parse(&unchanged.key, fields).ok());
@@ -275,12 +276,12 @@ pub fn pull(
     // The app's own changes come first, against what it was last given and
     // with the clock as it was then: an edit is dated when it was made.
     if !(state.is_fresh() && opts.join == JoinMode::UseRemote) {
-        let (seen, _) = deliverable(&known, caps);
+        let seen = OnceCell::new();
         for (key, record) in &local {
             if edited_seen.get(key) == Some(&record.edited_ms) {
                 continue;
             }
-            let base = known.get(key);
+            let base = state.records.get(key).or_else(|| known_secrets.get(key));
             let fields = match base.and_then(RawRecord::live) {
                 None => wire::write_into(&record.data, None),
                 Some(fields) => {
@@ -290,7 +291,8 @@ pub fn pull(
                         continue;
                     };
                     let data = restore_hidden(&record.data, &was, |kind, id| {
-                        seen.contains_key(&RecordKey::new(kind, id))
+                        seen.get_or_init(|| deliverable(previous(), caps).0)
+                            .contains_key(&RecordKey::new(kind, id))
                     });
                     if data == was {
                         edited_seen.insert(key.clone(), record.edited_ms);
@@ -395,7 +397,11 @@ pub fn pull(
             // What this device uploaded before a crash kept it from storing
             // the state: the stored records are exactly the file's. Which
             // key it used is unknown, so the next push writes it again.
-            Outcome::Read(etag, snapshot) if snapshot.records == known => {
+            Outcome::Read(etag, snapshot)
+                if snapshot.records.len() == state.records.len() + known_secrets.len()
+                    && previous()
+                        .all(|record| snapshot.records.get(&record.key) == Some(record)) =>
+            {
                 own = Some(OwnMemo {
                     etag,
                     digest: records_digest(&snapshot.info, &snapshot.records),
@@ -416,17 +422,9 @@ pub fn pull(
 
     // What the app is to change: whatever it should hold and does not,
     // what it could not read among it.
-    let (visible, parked) = deliverable(&set, caps);
+    let (visible, parked) = deliverable(set.values(), caps);
     report.warnings.extend(parked);
     let mut changes = Vec::new();
-    for (key, view) in &visible {
-        if !withheld(key) && local.get(key).is_none_or(|record| record.data != *view) {
-            changes.push(Change::Upsert {
-                id: key.id.clone(),
-                data: view.clone(),
-            });
-        }
-    }
     let gone = |key: &RecordKey| !visible.contains_key(key);
     for key in local.keys() {
         if gone(key) && set.get(key).is_none_or(RawRecord::is_deleted) {
@@ -443,6 +441,14 @@ pub fn pull(
             changes.push(Change::Delete {
                 kind: key.kind.clone(),
                 id: key.id.clone(),
+            });
+        }
+    }
+    for (key, view) in visible {
+        if !withheld(key) && local.get(key).is_none_or(|record| record.data != view) {
+            changes.push(Change::Upsert {
+                id: key.id.clone(),
+                data: view,
             });
         }
     }
@@ -481,7 +487,7 @@ pub fn pull(
         set.into_iter().partition(|(key, _)| key.kind.is_secret());
     let secrets = if secrets.is_empty() {
         None
-    } else if known_secrets.as_ref() == Some(&secrets) {
+    } else if known_secrets == secrets {
         state.secrets.clone()
     } else {
         Some(secret::seal(&secrets, reader.keys(), env)?)
@@ -784,13 +790,13 @@ impl Reader<'_> {
 /// held back while that one is missing. A reference the app can do without
 /// (a host's group, a hop) shows as `None` meanwhile, and comes back once
 /// the record does.
-fn deliverable(
-    set: &RecordSet,
+fn deliverable<'a>(
+    records: impl Iterator<Item = &'a RawRecord>,
     caps: &Capabilities,
-) -> (BTreeMap<RecordKey, RecordData>, Vec<Warning>) {
+) -> (BTreeMap<&'a RecordKey, RecordData>, Vec<Warning>) {
     let mut parsed = BTreeMap::new();
     let mut warnings = Vec::new();
-    for record in set.values() {
+    for record in records {
         let Some(fields) = record.live() else {
             continue;
         };
@@ -804,7 +810,7 @@ fn deliverable(
         };
         match result {
             Ok(data) => {
-                parsed.insert(record.key.clone(), data);
+                parsed.insert(&record.key, data);
             }
             Err(reason) => warnings.push(Warning::Parked {
                 kind: record.key.kind.to_string(),
@@ -813,83 +819,84 @@ fn deliverable(
             }),
         }
     }
-    let has = |kind: Kind, id: &str| parsed.contains_key(&RecordKey::new(kind, id));
+    let mut groups = BTreeSet::new();
+    let mut categories = BTreeSet::new();
+    let mut credentials = BTreeMap::new();
+    for (&key, data) in &parsed {
+        match data {
+            RecordData::Group(_) => {
+                groups.insert(key.id.as_str());
+            }
+            RecordData::SnippetCategory(_) => {
+                categories.insert(key.id.as_str());
+            }
+            RecordData::Credential(credential) => {
+                credentials.insert(key.id.as_str(), credential.kind);
+            }
+            _ => {}
+        }
+    }
     let hosts: BTreeSet<&str> = parsed
         .iter()
-        .filter_map(|(key, data)| match data {
+        .filter_map(|(&key, data)| match data {
             RecordData::Host(host) => host
                 .credential
                 .as_deref()
-                .is_none_or(|credential| has(Kind::Credential, credential))
+                .is_none_or(|credential| credentials.contains_key(credential))
                 .then_some(key.id.as_str()),
             _ => None,
         })
         .collect();
-    let credential_kind = |id: &str| match parsed.get(&RecordKey::new(Kind::Credential, id)) {
-        Some(RecordData::Credential(credential)) => Some(credential.kind),
-        _ => None,
-    };
-    let mut out = BTreeMap::new();
-    for (key, data) in &parsed {
-        let mut data = data.clone();
-        let keep = match &mut data {
-            RecordData::Group(group) => {
-                if group
-                    .parent
-                    .as_deref()
-                    .is_some_and(|p| !has(Kind::Group, p))
-                {
-                    group.parent = None;
-                }
-                true
+    parsed.retain(|key, data| match data {
+        RecordData::Group(group) => {
+            if group.parent.as_deref().is_some_and(|p| !groups.contains(p)) {
+                group.parent = None;
             }
-            RecordData::Host(host) => {
-                if host.group.as_deref().is_some_and(|g| !has(Kind::Group, g)) {
-                    host.group = None;
-                }
-                if let Route::Jump(hops) = &mut host.route {
-                    for hop in hops.iter_mut() {
-                        if hop.as_deref().is_some_and(|id| !hosts.contains(id)) {
-                            *hop = None;
-                        }
+            true
+        }
+        RecordData::Host(host) => {
+            if host.group.as_deref().is_some_and(|g| !groups.contains(g)) {
+                host.group = None;
+            }
+            if let Route::Jump(hops) = &mut host.route {
+                for hop in hops.iter_mut() {
+                    if hop.as_deref().is_some_and(|id| !hosts.contains(id)) {
+                        *hop = None;
                     }
                 }
-                hosts.contains(key.id.as_str())
             }
-            RecordData::Bookmark(bookmark) => hosts.contains(bookmark.host.as_str()),
-            RecordData::Forward(forward) => hosts.contains(forward.host.as_str()),
-            RecordData::Snippet(snippet) => {
-                if snippet
-                    .category
-                    .as_deref()
-                    .is_some_and(|c| !has(Kind::SnippetCategory, c))
-                {
-                    snippet.category = None;
-                }
-                match &snippet.scope {
-                    SnippetScope::All => true,
-                    SnippetScope::Group(group) => has(Kind::Group, group),
-                    SnippetScope::Host(host) => hosts.contains(host.as_str()),
-                }
-            }
-            // A credential's secret goes to it only while it is the kind
-            // that has one.
-            RecordData::CredentialPassword(_) => {
-                credential_kind(&key.id) == Some(CredentialKind::Password)
-            }
-            RecordData::Passphrase(_) | RecordData::PrivateKey(_) => {
-                credential_kind(&key.id) == Some(CredentialKind::Key)
-            }
-            RecordData::Credential(_)
-            | RecordData::SnippetCategory(_)
-            | RecordData::Password(_)
-            | RecordData::ProxyPassword(_) => true,
-        };
-        if keep {
-            out.insert(key.clone(), data);
+            hosts.contains(key.id.as_str())
         }
-    }
-    (out, warnings)
+        RecordData::Bookmark(bookmark) => hosts.contains(bookmark.host.as_str()),
+        RecordData::Forward(forward) => hosts.contains(forward.host.as_str()),
+        RecordData::Snippet(snippet) => {
+            if snippet
+                .category
+                .as_deref()
+                .is_some_and(|c| !categories.contains(c))
+            {
+                snippet.category = None;
+            }
+            match &snippet.scope {
+                SnippetScope::All => true,
+                SnippetScope::Group(group) => groups.contains(group.as_str()),
+                SnippetScope::Host(host) => hosts.contains(host.as_str()),
+            }
+        }
+        // A credential's secret goes to it only while it is the kind
+        // that has one.
+        RecordData::CredentialPassword(_) => {
+            credentials.get(key.id.as_str()) == Some(&CredentialKind::Password)
+        }
+        RecordData::Passphrase(_) | RecordData::PrivateKey(_) => {
+            credentials.get(key.id.as_str()) == Some(&CredentialKind::Key)
+        }
+        RecordData::Credential(_)
+        | RecordData::SnippetCategory(_)
+        | RecordData::Password(_)
+        | RecordData::ProxyPassword(_) => true,
+    });
+    (parsed, warnings)
 }
 
 /// The app's copy of a record, with the references it was shown as `None`

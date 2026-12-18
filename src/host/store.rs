@@ -252,9 +252,19 @@ impl HostStore {
         }
         file.saving = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
-            let Ok(Some((path, image, changes, written))) = this.update(cx, |this, _| {
+            let Ok(Some((path, image, changes, written))) = this.update(cx, |this, cx| {
                 let file = this.file.as_mut()?;
-                let image = this.data.database_image(file.saved).and_then(Result::ok);
+                let image = match this.data.database_image(file.saved) {
+                    Some(Ok(image)) => Some(image),
+                    Some(Err(error)) => {
+                        cx.emit(HostStoreEvent::PersistFailed(t!(
+                            "host.store.save_failed",
+                            error = error
+                        )));
+                        None
+                    }
+                    None => None,
+                };
                 let Some((image, changes)) = image else {
                     // Nothing to write, or a batch is open: the change
                     // that ends it asks again.
@@ -545,9 +555,10 @@ impl HostStore {
                 store.secret_jobs -= 1;
                 store.data.secret_done(outcome);
                 store.settle(cx);
-                // Locked meanwhile: nothing is waited for any more.
-                store.save_now(cx);
-                store.unload_once_kept(cx);
+                if store.secret_jobs == 0 {
+                    store.save_now(cx);
+                    store.unload_once_kept(cx);
+                }
             })
             .ok();
             failed.map_or(Ok(()), Err)

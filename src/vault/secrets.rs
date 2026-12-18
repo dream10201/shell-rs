@@ -53,13 +53,23 @@ impl VaultSecretStore {
         Ok(Secrets(serde_json::from_slice(&bytes)?))
     }
 
-    fn change(&self, change: impl FnOnce(&mut BTreeMap<String, String>)) -> Result<()> {
+    fn change(&self, secret: &SecretRef, value: Option<&str>) -> Result<()> {
         let _changing = self
             .changing
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         let mut secrets = self.read()?;
-        change(&mut secrets.0);
+        let account = secret.account();
+        if secrets.0.get(&account).map(String::as_str) == value {
+            return Ok(());
+        }
+        let old = match value {
+            Some(value) => secrets.0.insert(account, value.to_owned()),
+            None => secrets.0.remove(&account),
+        };
+        if let Some(mut old) = old {
+            old.zeroize();
+        }
         // Room for all of it at once: a buffer that grows leaves copies
         // of its content behind.
         let room: usize = secrets
@@ -80,19 +90,11 @@ impl SecretStore for VaultSecretStore {
     }
 
     fn set(&self, secret: &SecretRef, value: &str) -> Result<()> {
-        self.change(|secrets| {
-            if let Some(mut old) = secrets.insert(secret.account(), value.to_owned()) {
-                old.zeroize();
-            }
-        })
+        self.change(secret, Some(value))
     }
 
     fn delete(&self, secret: &SecretRef) -> Result<()> {
-        self.change(|secrets| {
-            if let Some(mut old) = secrets.remove(&secret.account()) {
-                old.zeroize();
-            }
-        })
+        self.change(secret, None)
     }
 
     fn is_available(&self) -> bool {
@@ -120,14 +122,19 @@ mod tests {
             SecretRef::credential("deploy"),
         );
         assert!(store.get(&one).unwrap().is_none());
+        store.delete(&one).unwrap();
+        assert!(!store.path.exists());
         store.set(&one, "hunter2").unwrap();
         store.set(&two, "correct horse").unwrap();
         store.set(&one, "hunter3").unwrap();
         assert_eq!(store.get(&one).unwrap().unwrap().as_str(), "hunter3");
         store.delete(&two).unwrap();
+        let before = std::fs::read(&store.path).unwrap();
         store.delete(&two).unwrap();
+        store.set(&one, "hunter3").unwrap();
         assert!(store.get(&two).unwrap().is_none());
         let file = std::fs::read(dir.path().join("secrets")).unwrap();
+        assert_eq!(file, before);
         assert!(!file.windows(7).any(|part| part == b"hunter3"));
 
         vault.lock();
